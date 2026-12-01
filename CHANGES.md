@@ -11,17 +11,22 @@ Unreleased
     {func}`click.split_arg_string`.
     Use `optparse` from the standard library if you need the old parser.
   - `Command.make_parser` and `Parameter.add_to_parser` are removed.
-  - `Context.protected_args` always returns an empty list. The subcommand
+  - `Context.protected_args`, deprecated in 8.2, is removed. The subcommand
     name and its arguments are in `Context.args`.
+  - Better error messages when parsing fails.
 
 - Option names that only become equal after `token_normalize_func`, such as
   `-v` and `-V` with a lower-casing function, raise a `TypeError` when parsing
   instead of one silently making the other unreachable. This includes the on
   and off names of a boolean flag, such as `-s/-S`.
 
+- An optional argument declared before a required variadic (`nargs=-1`)
+  argument raises a `TypeError` when parsing, since its default could never be
+  used. Use an option instead. {pr}`3924`
+
 - Drop support for Python 3.10. {pr}`3920` {pr}`3921`
 - A parameter name that is not a valid Python identifier, or that is a Python
-  keyword, is deprecated and raises `TypeError` in Click 9.0. {pr}`3866`
+  keyword, is deprecated and will raise `TypeError` in a future Click release. {pr}`3866`
 - An {class}`Option` name written as a Python identifier is deprecated when it
   is not already lower-cased. {pr}`3866`
 - Add {attr}`Parameter.spec`, which returns how the user spells the parameter on
@@ -37,6 +42,7 @@ Unreleased
   for options, so its value changes from `my_option` to `--my-option`. Click no
   longer reads it, and a subclass that overrides it gets a warning when the class
   is defined. {pr}`3877`
+- `Parameter.consume_value` is deprecated and will be removed. {pr}`3924`
 - With `echo_stdin=True`, {class}`CliRunner` echoes the `\x04` and `\x1a`
   `<stdin>` bytes to `<stdout>` as `^D` and `^Z`, and no longer passes them to
   the command. {pr}`3878`

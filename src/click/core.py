@@ -307,6 +307,9 @@ class Context:
         context. ``Command.show_default`` overrides this default for the
         specific command.
 
+    .. versionchanged:: 9.0
+        The ``protected_args`` attribute is removed.
+
     .. versionchanged:: 8.2
         The ``protected_args`` attribute is deprecated and will be removed in
         Click 9.0. ``args`` will contain remaining unparsed tokens.
@@ -536,18 +539,6 @@ class Context:
         # and both fall back to their default value.
         self._param_default_explicit = {}
         self._exit_stack = ExitStack()
-
-    @property
-    def protected_args(self) -> list[str]:
-        import warnings
-
-        warnings.warn(
-            "'protected_args' is deprecated and will be removed in Click 9.0."
-            " 'args' will contain remaining unparsed tokens.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return []
 
     def to_info_dict(self) -> dict[str, t.Any]:
         """Gather information that could be useful for a tool generating
@@ -989,8 +980,8 @@ class _OptTables:
     long_opts: dict[str, Option]
     """Map each long name, like ``--a`` or ``-ab``, to its option."""
 
-    secondary_opts: set[str]
-    """The secondary names of boolean flags, like ``--no-a``."""
+    secondary_opts: dict[str, Option]
+    """Map each secondary name of a boolean flag, like ``--no-a``, to its option."""
 
     opt_prefixes: set[str]
     """The one and two character prefixes used by options, to check if a token
@@ -1153,19 +1144,6 @@ class Command:
 
         if __debug__:
             import warnings
-
-            opts = [opt for param in params for opt in param.opts]
-            opts_counter = Counter(opts)
-            duplicate_opts = (opt for opt, count in opts_counter.items() if count > 1)
-
-            for duplicate_opt in duplicate_opts:
-                warnings.warn(
-                    (
-                        f"The parameter {duplicate_opt} is used more than once. "
-                        "Remove its duplicate as parameters should be unique."
-                    ),
-                    stacklevel=3,
-                )
 
             # Options may deliberately share a storage name to compete for
             # the same value (feature switches), but an argument sharing a
@@ -1435,9 +1413,15 @@ class Command:
                 raise
 
         args = rest
+        # Only a multiple option keeps every occurrence, others use the last one.
+        opts = {
+            param.name: v if param.multiple else v[-1]
+            for param in params
+            if (v := values.get(param.name))
+        }
 
         for param in iter_params_for_processing(param_order, params):
-            args = param.handle_parse_result(ctx, values, args)[1]
+            args = param.handle_parse_result(ctx, opts, args)[1]
 
         # We now have all parameters' values into `ctx.params`, but the data may contain
         # the `UNSET` sentinel.
@@ -1468,13 +1452,15 @@ class Command:
         """Map each normalized short and long option name to its option, and collect
         the positional arguments in order.
 
-        :raise TypeError: Two different option names normalize to the same name.
+        :raise TypeError: An option name is declared more than once, two
+            different option names normalize to the same name, or an optional
+            argument is declared before a required variadic argument.
         """
         opt_prefixes: set[str] = {"-", "--"}
         short_opts: dict[str, Option] = {}
         long_opts: dict[str, Option] = {}
         # Normalized secondary names, for easier comparison during parsing.
-        secondary_opts: set[str] = set()
+        secondary_opts: dict[str, Option] = {}
         arg_params: list[Argument] = []
         # Normalized name to the option, declared spelling, and whether it's a
         # secondary name, to detect spellings that only collide after normalizing.
@@ -1486,7 +1472,9 @@ class Command:
 
                 if param.is_bool_flag and param.secondary_opts:
                     names.extend((n, True) for n in param.secondary_opts)
-                    secondary_opts.update(normalize(n) for n in param.secondary_opts)
+                    secondary_opts.update(
+                        (normalize(n), param) for n in param.secondary_opts
+                    )
 
                 for original, is_secondary in names:
                     name = normalize(original)
@@ -1494,11 +1482,17 @@ class Command:
                     if name in claimed:
                         other, other_original, other_is_secondary = claimed[name]
 
-                        # An identical spelling is a duplicate declaration, which
-                        # get_params warns about, and the last one keeps winning.
-                        if original != other_original and (
-                            other is not param or other_is_secondary != is_secondary
-                        ):
+                        if other is param and other_is_secondary == is_secondary:
+                            pass
+                        elif original == other_original:
+                            raise TypeError(
+                                _(
+                                    "The option name {name!r} is used more than"
+                                    " once, which makes all but one of them"
+                                    " unreachable. Give each option a unique name."
+                                ).format(name=original)
+                            )
+                        else:
                             raise TypeError(
                                 _(
                                     "The option names {first!r} and {second!r} both"
@@ -1511,6 +1505,14 @@ class Command:
 
                     claimed[name] = (param, original, is_secondary)
                     prefix, value = _split_opt(name)
+
+                    if not prefix:
+                        raise ValueError(
+                            _("Invalid start character for option ({option})").format(
+                                option=original
+                            )
+                        )
+
                     opt_prefixes.add(prefix[0])
 
                     if len(prefix) == 1 and len(value) == 1:
@@ -1522,6 +1524,18 @@ class Command:
                         long_opts[name] = param
 
             elif isinstance(param, Argument):
+                if param.nargs == -1 and param.required:
+                    for other_arg in arg_params:
+                        if not other_arg.required:
+                            raise TypeError(
+                                _(
+                                    "Parsing optional argument {argument!r} before"
+                                    " required variadic argument {variadic!r} is"
+                                    " ambiguous."
+                                    " Use an option instead."
+                                ).format(argument=other_arg.name, variadic=param.name)
+                            )
+
                 arg_params.append(param)
 
         return _OptTables(
@@ -1564,7 +1578,7 @@ class Command:
                 return len(values[opt.name]) + 1
 
             if opt.is_bool_flag and opt.secondary_opts:
-                return name not in tables.secondary_opts
+                return tables.secondary_opts.get(name) is not opt
 
             return opt.flag_activation_value
 
@@ -1625,7 +1639,10 @@ class Command:
                         # long prefix, no matching long opt
                         if not ctx.ignore_unknown_options:
                             raise NoSuchOption(
-                                original_name,
+                                name,
+                                message=_("No such option {name!r}.").format(
+                                    name=original_name
+                                ),
                                 possibilities=tables.long_opts,
                                 ctx=ctx,
                             )
@@ -1787,12 +1804,29 @@ class Command:
 
                 if buffer:
                     values[arg.name].append(tuple(buffer))
+
+                # Apply a proper fix once decide what to do for optional
+                # arguments after a variadic. Compatibility with the old
+                # parser: when optional arguments are after a variadic,
+                # are filled from the right, so with too few tokens
+                # the leftmost ones are the ones left missing. It
+                # does not take into account whether the argument is
+                # optional or required.
+                while arg_params and need_n > len(rest):
+                    skipped = arg_params.pop()
+                    param_order.append(skipped)
+                    need_n -= skipped.nargs
             elif arg.nargs == 1:
                 if rest:
                     values[arg.name].append(rest.pop(0))
             elif len(rest) >= arg.nargs:
                 values[arg.name].append(tuple(rest[: arg.nargs]))
                 del rest[: arg.nargs]
+            elif rest and ctx.resilient_parsing and ctx.allow_extra_args:
+                # Extra args would be treated as the next chained command, so
+                # consume the partial value instead. It isn't recorded, so shell
+                # completion still sees the argument as incomplete.
+                rest.clear()
             elif rest:
                 message = ngettext(
                     "Argument {name!r} requires {nargs} values but 1 was given.",
@@ -2493,7 +2527,12 @@ class Group(Command):
             if _split_opt(original_name)[0]:
                 self.parse_args(ctx, args)
 
-            raise NoSuchCommand(original_name, possibilities=self.commands, ctx=ctx)
+            raise NoSuchCommand(
+                name,
+                message=_("No such command {name!r}.").format(name=original_name),
+                possibilities=self.commands,
+                ctx=ctx,
+            )
 
         return name, cmd, args[1:]
 
@@ -2752,7 +2791,17 @@ class Parameter(ABC):
             warnings.warn(
                 f"{cls.__name__} overrides 'human_readable_name'. Click no"
                 " longer reads that property. Override 'spec' instead. Click"
-                " will remove 'human_readable_name' in 9.0.",
+                " will remove 'human_readable_name' in a future release.",
+                DeprecationWarning,
+                stacklevel=_outside_click_stacklevel(skip=("abc",)),
+            )
+
+        if "consume_value" in cls.__dict__:
+            import warnings
+
+            warnings.warn(
+                f"{cls.__name__} overrides 'consume_value'. That method is"
+                " deprecated and will be removed.",
                 DeprecationWarning,
                 stacklevel=_outside_click_stacklevel(skip=("abc",)),
             )
@@ -2912,7 +2961,7 @@ class Parameter(ABC):
         warnings.warn(
             f"{self.param_type_name.capitalize()} {list(decls)!r} uses {name!r}"
             f" as its name, {reason}. This is deprecated and will raise a"
-            " TypeError in Click 9.0.",
+            " TypeError in a future Click release.",
             DeprecationWarning,
             stacklevel=_outside_click_stacklevel(),
         )
@@ -3026,7 +3075,27 @@ class Parameter(ABC):
         return value
 
     def consume_value(
-        self, ctx: Context, opts: cabc.Mapping[str, list[t.Any]]
+        self, ctx: Context, opts: cabc.Mapping[str, t.Any]
+    ) -> tuple[t.Any, ParameterSource]:
+        """Returns the parameter value and the source it came from.
+
+        .. deprecated:: 9.0.0
+            Will be removed. Click still calls an override in a subclass
+            until then.
+
+        :meta private:
+        """
+        import warnings
+
+        warnings.warn(
+            "'consume_value' is deprecated and will be removed.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self._consume_value(ctx, opts)
+
+    def _consume_value(
+        self, ctx: Context, opts: cabc.Mapping[str, t.Any]
     ) -> tuple[t.Any, ParameterSource]:
         """Returns the parameter value produced by the parser.
 
@@ -3040,10 +3109,6 @@ class Parameter(ABC):
         """
         # Collect from the parse the value passed by the user to the CLI.
         value: t.Any = opts.get(self.name, UNSET)
-
-        if value is not UNSET and not self.multiple:
-            # Use only the last occurrence of the option if multiple isn't enabled.
-            value = value[-1]
 
         # If the value is set, it means it was sourced from the command line by the
         # parser, otherwise it left unset by default.
@@ -3280,6 +3345,38 @@ class Parameter(ABC):
     ) -> tuple[t.Any, list[str]]:
         """Process the value produced by the parser from user input.
 
+        This resolves the value from the command line, environment variable,
+        default map, default, or prompt, converts it, runs the :attr:`callback`,
+        and stores the result in :attr:`Context.params`.
+
+        An override must always call ``super().handle_parse_result()``, which
+        does all of the above.
+
+        Work done before calling ``super()`` can change the value. ``opts`` maps
+        each parameter :attr:`name` to the value given on the command line,
+        which is the last occurrence, or a list of every occurrence if
+        :attr:`multiple` is set. Pass a modified copy to supply or rewrite the
+        value.
+
+        .. code-block:: python
+
+            def handle_parse_result(self, ctx, opts, args):
+                if self.name not in opts:
+                    opts = {**opts, self.name: "kiwi"}
+                return super().handle_parse_result(ctx, opts, args)
+
+        Work done after calling ``super()`` can observe the result. The value
+        is in ``ctx.params[self.name]`` and its source is returned by
+        :meth:`Context.get_parameter_source`. Use this to record or react to
+        the final value.
+        """
+        return self._handle_parse_result(ctx, opts, args)
+
+    def _handle_parse_result(
+        self, ctx: Context, opts: cabc.Mapping[str, t.Any], args: list[str]
+    ) -> tuple[t.Any, list[str]]:
+        """Process the value produced by the parser from user input.
+
         Always process the value through the Parameter's :attr:`type`, wherever it
         comes from.
 
@@ -3298,7 +3395,10 @@ class Parameter(ABC):
         existing_default_explicit = ctx._param_default_explicit.get(self.name, False)
 
         with augment_usage_errors(ctx, param=self):
-            value, source = self.consume_value(ctx, opts)
+            if type(self).consume_value is not Parameter.consume_value:
+                value, source = self.consume_value(ctx, opts)
+            else:
+                value, source = self._consume_value(ctx, opts)
 
             # Record the source before processing so eager callbacks and type
             # conversion can inspect it. Restored after arbitration if this
@@ -3357,7 +3457,7 @@ class Parameter(ABC):
             # Lost arbitration; restore the winning option's source.
             ctx.set_parameter_source(self.name, existing_source)
         # else: ctx.params[self.name] was populated by code that bypassed
-        # handle_parse_result (from another option's callback for example). Keep
+        # _handle_parse_result (from another option's callback for example). Keep
         # the provisional source recorded before process_value so downstream
         # lookups don't return ``None``.
 
@@ -3587,7 +3687,7 @@ class Option(Parameter):
 
         Resolves a missing :attr:`flag_value` to ``True`` for actual flag options and
         ``None`` otherwise. Used by the parser (:meth:`Command.parse_args`) and the
-        runtime (:meth:`consume_value`) so :attr:`flag_value` can keep the :data:`UNSET`
+        runtime (``_consume_value``) so :attr:`flag_value` can keep the :data:`UNSET`
         sentinel for "did the user pass one?" introspection.
         """
         if self.flag_value is UNSET:
@@ -3789,9 +3889,9 @@ class Option(Parameter):
         import warnings
 
         warnings.warn(
-            f"Option {list(decls)!r} uses {name!r} as its name. Click 9.0"
-            f" lower cases an explicit name like any other declaration, naming"
-            f" {normalized!r} instead.",
+            f"Option {list(decls)!r} uses {name!r} as its name. A future Click"
+            f" release will lower cases an explicit name like any other"
+            f" declaration, naming {normalized!r} instead.",
             DeprecationWarning,
             stacklevel=_outside_click_stacklevel(),
         )
@@ -4103,7 +4203,7 @@ class Option(Parameter):
             # boolean: a truthy reading activates the flag and the function receives
             # ``flag_value``; a falsy reading produces ``False``; an unrecognized
             # reading falls through as ``None``. Folding the substitution here means
-            # :meth:`consume_value` no longer has to repeat it in a source-checked
+            # ``_consume_value`` no longer has to repeat it in a source-checked
             # branch.
             if rv == self.flag_value:
                 return self.flag_value
@@ -4123,8 +4223,8 @@ class Option(Parameter):
 
         return rv
 
-    def consume_value(
-        self, ctx: Context, opts: cabc.Mapping[str, list[t.Any]]
+    def _consume_value(
+        self, ctx: Context, opts: cabc.Mapping[str, t.Any]
     ) -> tuple[t.Any, ParameterSource]:
         """For :class:`Option`, the value can be collected from an interactive prompt
         if the option is a flag that needs a value (and the :attr:`prompt` property is
@@ -4135,7 +4235,7 @@ class Option(Parameter):
 
         :meta private:
         """
-        value, source = super().consume_value(ctx, opts)
+        value, source = super()._consume_value(ctx, opts)
 
         # The parser emits a sentinel when a flag is allowed to be used without a value.
         # Resolve it to a prompt or to the activation value depending on the option's

@@ -44,6 +44,18 @@ def test_invalid_option(runner):
     assert "'--foo'" in message
 
 
+def test_invalid_option_start_character(runner):
+    @click.command()
+    @click.option("fruit-name")
+    def cli(fruit_name):
+        pass
+
+    with pytest.raises(
+        ValueError, match=r"Invalid start character for option \(fruit-name\)"
+    ):
+        runner.invoke(cli, [], catch_exceptions=False)
+
+
 @pytest.mark.parametrize("deprecated", [True, "USE B INSTEAD"])
 def test_deprecated_usage(runner, deprecated):
     @click.command()
@@ -1114,6 +1126,32 @@ def test_custom_validation(runner):
 
     result = runner.invoke(cmd, ["--foo", "42"])
     assert result.output == "42\n"
+
+
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        (["--num", "-1"], "-1 None ()"),
+        (["--num=-1"], "-1 None ()"),
+        (["-n", "-1"], "-1 None ()"),
+        (["-n-1"], "-1 None ()"),
+        (["-vn", "-1"], "-1 None ()"),
+        (["--pair", "-1", "-2"], "None (-1, -2) ()"),
+        (["-m", "-1", "-m", "-2"], "None None (-1, -2)"),
+    ],
+)
+def test_negative_int_option_value(runner, args, expect):
+    @click.command()
+    @click.option("-n", "--num", type=int)
+    @click.option("--pair", type=int, nargs=2)
+    @click.option("-m", "--many", type=int, multiple=True)
+    @click.option("-v", is_flag=True)
+    def cli(num, pair, many, v):
+        click.echo(f"{num} {pair} {many}")
+
+    result = runner.invoke(cli, args)
+    assert not result.exception
+    assert result.output == f"{expect}\n"
 
 
 def test_callback_validates_prompt(runner, monkeypatch):
@@ -2395,15 +2433,15 @@ def test_choice_default_rendering(runner, choices, default, default_string):
         ),
     ],
 )
-def test_duplicate_names_warning(runner, opts_one, opts_two):
+def test_duplicate_names_error(opts_one, opts_two):
     @click.command()
     @click.option(*opts_one)
     @click.option(*opts_two)
     def cli(one, two):
         pass
 
-    with pytest.warns(UserWarning):
-        runner.invoke(cli, [])
+    with pytest.raises(TypeError, match="used more than once"):
+        cli.make_context("cli", [])
 
 
 OBJECT_SENTINEL = object()
@@ -3765,7 +3803,7 @@ def test_flag_group_unset_vs_none_vs_explicit(
     assert result.output == repr(expected)
 
 
-def test_flag_group_competition_duplicate_option_name(runner):
+def test_flag_group_competition_duplicate_option_name():
     """The same option name declared twice on the same command is a user
     error.
     """
@@ -3776,8 +3814,32 @@ def test_flag_group_competition_duplicate_option_name(runner):
     def cli(xyz):
         click.echo(repr(xyz), nl=False)
 
-    with pytest.warns(UserWarning, match="used more than once"):
-        runner.invoke(cli, [])
+    with pytest.raises(TypeError, match="'--xyz' is used more than once"):
+        cli.make_context("cli", [])
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param("--dark/--pale", "--dark/--dim", id="on-on"),
+        pytest.param("--dark/--pale", "--dim/--dark", id="on-off"),
+        pytest.param("--pale/--dark", "--dark/--dim", id="off-on"),
+        pytest.param("--pale/--dark", "--dim/--dark", id="off-off"),
+    ],
+)
+def test_boolean_switches_sharing_a_name(first, second):
+    """A name shared by two boolean switches, on either side of the slash,
+    makes one of them unreachable.
+    """
+
+    @click.command()
+    @click.option(first, "first", default=None)
+    @click.option(second, "second", default=None)
+    def cli(first, second):
+        pass
+
+    with pytest.raises(TypeError, match="'--dark' is used more than once"):
+        cli.make_context("cli", ["--dark"])
 
 
 @pytest.mark.parametrize(
@@ -3829,9 +3891,9 @@ def test_option_names_of_same_option_normalize_together(args):
     assert cli.make_context("cli", args).params == {"foo": "1"}
 
 
-def test_duplicate_option_name_with_normalization_only_warns():
-    """An identical spelling declared twice keeps warning instead of raising,
-    and the parser still uses the last declaration.
+def test_duplicate_option_name_with_normalization():
+    """An identical spelling declared twice is reported as a duplicate, not as
+    a normalization collision.
     """
     cli = click.Command(
         "cli",
@@ -3839,10 +3901,8 @@ def test_duplicate_option_name_with_normalization_only_warns():
         context_settings={"token_normalize_func": str.lower},
     )
 
-    with pytest.warns(UserWarning, match="used more than once"):
-        ctx = cli.make_context("cli", ["--XYZ", "value"])
-
-    assert ctx.params == {"xyz": "value"}
+    with pytest.raises(TypeError, match="'--xyz' is used more than once"):
+        cli.make_context("cli", ["--XYZ", "value"])
 
 
 @pytest.mark.parametrize(
