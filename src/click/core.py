@@ -11,9 +11,11 @@ from abc import ABC
 from abc import abstractmethod
 from collections import abc
 from collections import Counter
+from collections import defaultdict
 from contextlib import AbstractContextManager
 from contextlib import contextmanager
 from contextlib import ExitStack
+from dataclasses import dataclass
 from functools import update_wrapper
 from gettext import gettext as _
 from gettext import ngettext
@@ -22,22 +24,24 @@ from types import FrameType
 from types import TracebackType
 
 from . import types
+from ._base_utils import _split_opt
 from ._utils import FLAG_NEEDS_VALUE
 from ._utils import UNSET
 from .exceptions import Abort
+from .exceptions import BadArgumentUsage
+from .exceptions import BadOptionUsage
 from .exceptions import BadParameter
 from .exceptions import ClickException
 from .exceptions import Exit
 from .exceptions import MissingParameter
 from .exceptions import NoArgsIsHelpError
 from .exceptions import NoSuchCommand
+from .exceptions import NoSuchOption
 from .exceptions import UsageError
 from .formatting import HelpFormatter
 from .formatting import join_options
 from .globals import pop_context
 from .globals import push_context
-from .parser import _OptionParser
-from .parser import _split_opt
 from .termui import confirm
 from .termui import prompt
 from .termui import style
@@ -46,7 +50,6 @@ from .utils import _expand_args
 from .utils import _make_default_short_help
 from .utils import _PacifyFlushWrapper
 from .utils import echo
-from .utils import make_str
 
 if t.TYPE_CHECKING:
     from .shell_completion import CompletionItem
@@ -304,6 +307,9 @@ class Context:
         context. ``Command.show_default`` overrides this default for the
         specific command.
 
+    .. versionchanged:: 9.0
+        The ``protected_args`` attribute is removed.
+
     .. versionchanged:: 8.2
         The ``protected_args`` attribute is deprecated and will be removed in
         Click 9.0. ``args`` will contain remaining unparsed tokens.
@@ -342,7 +348,6 @@ class Context:
     info_name: str | None
     params: dict[str, t.Any]
     args: list[str]
-    _protected_args: list[str]
     _opt_prefixes: set[str]
     obj: t.Any
     _meta: dict[str, t.Any]
@@ -395,11 +400,6 @@ class Context:
         self.params = {}
         #: the leftover arguments.
         self.args = []
-        #: protected arguments.  These are arguments that are prepended
-        #: to `args` when certain parsing scenarios are encountered but
-        #: must be never propagated to another arguments.  This is used
-        #: to implement nested parsing.
-        self._protected_args = []
         #: the collected prefixes of the command's options.
         self._opt_prefixes = set(parent._opt_prefixes) if parent else set()
 
@@ -539,18 +539,6 @@ class Context:
         # and both fall back to their default value.
         self._param_default_explicit = {}
         self._exit_stack = ExitStack()
-
-    @property
-    def protected_args(self) -> list[str]:
-        import warnings
-
-        warnings.warn(
-            "'protected_args' is deprecated and will be removed in Click 9.0."
-            " 'args' will contain remaining unparsed tokens.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._protected_args
 
     def to_info_dict(self) -> dict[str, t.Any]:
         """Gather information that could be useful for a tool generating
@@ -980,6 +968,30 @@ class Context:
         return self._parameter_source.get(name)
 
 
+@dataclass
+class _OptTables:
+    """A command's parameters arranged for looking up tokens during parsing.
+    Option names are normalized with the context's ``token_normalize_func``.
+    """
+
+    short_opts: dict[str, Option]
+    """Map each short name, like ``-a``, to its option."""
+
+    long_opts: dict[str, Option]
+    """Map each long name, like ``--a`` or ``-ab``, to its option."""
+
+    secondary_opts: dict[str, Option]
+    """Map each secondary name of a boolean flag, like ``--no-a``, to its option."""
+
+    opt_prefixes: set[str]
+    """The one and two character prefixes used by options, to check if a token
+    looks like an option.
+    """
+
+    arg_params: list[Argument]
+    """The positional arguments, in order."""
+
+
 class Command:
     """Commands are the basic building block of command line interfaces in
     Click.  A basic command handles command line parsing and might dispatch
@@ -1133,19 +1145,6 @@ class Command:
         if __debug__:
             import warnings
 
-            opts = [opt for param in params for opt in param.opts]
-            opts_counter = Counter(opts)
-            duplicate_opts = (opt for opt, count in opts_counter.items() if count > 1)
-
-            for duplicate_opt in duplicate_opts:
-                warnings.warn(
-                    (
-                        f"The parameter {duplicate_opt} is used more than once. "
-                        "Remove its duplicate as parameters should be unique."
-                    ),
-                    stacklevel=3,
-                )
-
             # Options may deliberately share a storage name to compete for
             # the same value (feature switches), but an argument sharing a
             # name silently overwrites the other parameter's value.
@@ -1246,13 +1245,6 @@ class Command:
             self._help_option = self.params.pop()  # type: ignore[assignment]
 
         return self._help_option
-
-    def make_parser(self, ctx: Context) -> _OptionParser:
-        """Creates the underlying option parser for this command."""
-        parser = _OptionParser(ctx)
-        for param in self.get_params(ctx):
-            param.add_to_parser(parser, ctx)
-        return parser
 
     def get_help(self, ctx: Context) -> str:
         """Formats the help into a string and returns it.
@@ -1388,14 +1380,48 @@ class Command:
         return ctx
 
     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+        return self._parse_args(ctx, args)
+
+    def _parse_args(self, ctx: Context, args: list[str]) -> list[str]:
         if not args and self.no_args_is_help and not ctx.resilient_parsing:
             raise NoArgsIsHelpError(ctx)
 
-        parser = self.make_parser(ctx)
-        opts, args, param_order = parser.parse_args(args=args)
+        token_normalize_func = ctx.token_normalize_func
 
-        for param in iter_params_for_processing(param_order, self.get_params(ctx)):
-            _, args = param.handle_parse_result(ctx, opts, args)
+        def normalize(name: str) -> str:
+            if token_normalize_func is None:
+                return name
+
+            prefix, name = _split_opt(name)
+            return f"{prefix}{token_normalize_func(name)}"
+
+        params = self.get_params(ctx)
+        tables = self._build_opt_tables(params, normalize)
+
+        # Map parameter names to collected values.
+        values: defaultdict[str, list[t.Any]] = defaultdict(list)
+        # Track what order parameters were seen.
+        param_order: list[Parameter] = []
+        # After mapping arguments to values, any extra values will still be here.
+        rest: list[str] = []
+
+        try:
+            self._scan_tokens(ctx, args, tables, normalize, values, param_order, rest)
+            self._assign_args(ctx, tables.arg_params, rest, values, param_order)
+        except UsageError:
+            if not ctx.resilient_parsing:
+                raise
+
+        args = rest
+        # Only a multiple option keeps every occurrence, others use the last one.
+        opts = {
+            param.name: v if param.multiple else v[-1]
+            for param in params
+            if (v := values.get(param.name))
+        }
+
+        for param in iter_params_for_processing(param_order, params):
+            args = param.handle_parse_result(ctx, opts, args)[1]
 
         # We now have all parameters' values into `ctx.params`, but the data may contain
         # the `UNSET` sentinel.
@@ -1408,17 +1434,406 @@ class Command:
                 ctx.params[name] = None
 
         if args and not ctx.allow_extra_args and not ctx.resilient_parsing:
-            ctx.fail(
-                ngettext(
-                    "Got unexpected extra argument ({args})",
-                    "Got unexpected extra arguments ({args})",
-                    len(args),
-                ).format(args=" ".join(map(str, args)))
-            )
+            message = ngettext(
+                "Got unexpected extra argument ({args})",
+                "Got unexpected extra arguments ({args})",
+                len(args),
+            ).format(args=" ".join(args))
+            raise BadArgumentUsage(message, ctx=ctx)
 
         ctx.args = args
-        ctx._opt_prefixes.update(parser._opt_prefixes)
+        ctx._opt_prefixes.update(tables.opt_prefixes)
         return args
+
+    @staticmethod
+    def _build_opt_tables(
+        params: cabc.Sequence[Parameter], normalize: cabc.Callable[[str], str]
+    ) -> _OptTables:
+        """Map each normalized short and long option name to its option, and collect
+        the positional arguments in order.
+
+        :raise TypeError: An option name is declared more than once, two
+            different option names normalize to the same name, or an optional
+            argument is declared before a required variadic argument.
+        """
+        opt_prefixes: set[str] = {"-", "--"}
+        short_opts: dict[str, Option] = {}
+        long_opts: dict[str, Option] = {}
+        # Normalized secondary names, for easier comparison during parsing.
+        secondary_opts: dict[str, Option] = {}
+        arg_params: list[Argument] = []
+        # Normalized name to the option, declared spelling, and whether it's a
+        # secondary name, to detect spellings that only collide after normalizing.
+        claimed: dict[str, tuple[Option, str, bool]] = {}
+
+        for param in params:
+            if isinstance(param, Option):
+                names = [(n, False) for n in param.opts]
+
+                if param.is_bool_flag and param.secondary_opts:
+                    names.extend((n, True) for n in param.secondary_opts)
+                    secondary_opts.update(
+                        (normalize(n), param) for n in param.secondary_opts
+                    )
+
+                for original, is_secondary in names:
+                    name = normalize(original)
+
+                    if name in claimed:
+                        other, other_original, other_is_secondary = claimed[name]
+
+                        if other is param and other_is_secondary == is_secondary:
+                            pass
+                        elif original == other_original:
+                            raise TypeError(
+                                _(
+                                    "The option name {name!r} is used more than"
+                                    " once, which makes all but one of them"
+                                    " unreachable. Give each option a unique name."
+                                ).format(name=original)
+                            )
+                        else:
+                            raise TypeError(
+                                _(
+                                    "The option names {first!r} and {second!r} both"
+                                    " normalize to {name!r}. Give them names that"
+                                    " stay distinct after 'token_normalize_func'."
+                                ).format(
+                                    first=other_original, second=original, name=name
+                                )
+                            )
+
+                    claimed[name] = (param, original, is_secondary)
+                    prefix, value = _split_opt(name)
+
+                    if not prefix:
+                        raise ValueError(
+                            _("Invalid start character for option ({option})").format(
+                                option=original
+                            )
+                        )
+
+                    opt_prefixes.add(prefix[0])
+
+                    if len(prefix) == 1 and len(value) == 1:
+                        # -a is a short opt
+                        short_opts[name] = param
+                    else:
+                        # --a is a long opt, -ab is a long opt with a short prefix
+                        opt_prefixes.add(prefix)
+                        long_opts[name] = param
+
+            elif isinstance(param, Argument):
+                if param.nargs == -1 and param.required:
+                    for other_arg in arg_params:
+                        if not other_arg.required:
+                            raise TypeError(
+                                _(
+                                    "Parsing optional argument {argument!r} before"
+                                    " required variadic argument {variadic!r} is"
+                                    " ambiguous."
+                                    " Use an option instead."
+                                ).format(argument=other_arg.name, variadic=param.name)
+                            )
+
+                arg_params.append(param)
+
+        return _OptTables(
+            short_opts=short_opts,
+            long_opts=long_opts,
+            secondary_opts=secondary_opts,
+            opt_prefixes=opt_prefixes,
+            arg_params=arg_params,
+        )
+
+    @staticmethod
+    def _scan_tokens(
+        ctx: Context,
+        args: list[str],
+        tables: _OptTables,
+        normalize: cabc.Callable[[str], str],
+        values: defaultdict[str, list[t.Any]],
+        param_order: list[Parameter],
+        rest: list[str],
+    ) -> None:
+        """Match option tokens to their options and collect their values, leaving
+        any other tokens in ``rest`` to be assigned to arguments.
+
+        Fills ``values``, ``param_order``, and ``rest`` in place, so that if an
+        error is raised and ignored for resilient parsing, everything collected so
+        far is still processed.
+
+        :raise NoSuchOption: An unknown option was given and
+            ``ignore_unknown_options`` is off.
+        :raise BadOptionUsage: A flag was given a value, or an option got too few
+            values.
+        """
+
+        def looks_like_opt(token: str) -> bool:
+            return len(token) > 1 and token[:1] in tables.opt_prefixes
+
+        def flag_value(opt: Option, name: str) -> t.Any:
+            if opt.count:
+                # Each occurrence records the running count, the last one is used.
+                return len(values[opt.name]) + 1
+
+            if opt.is_bool_flag and opt.secondary_opts:
+                return tables.secondary_opts.get(name) is not opt
+
+            return opt.flag_activation_value
+
+        # Track what the parser should do with the current token.
+        lf_any = 0
+        lf_value_or_opt = 1
+        lf_value = 2
+        looking_for = lf_any
+        # Tracks the current option that needs a value.
+        looking_opt: Option | None = None
+        looking_opt_name: str | None = None
+        # Treat tokens as a stack, with the first token at the top.
+        tokens = list(reversed(args))
+
+        while tokens:
+            token = tokens.pop()
+
+            if looking_for == lf_any:
+                if token == "--":
+                    # All tokens after -- are considered arguments.
+                    rest.extend(reversed(tokens))
+                    tokens.clear()
+                elif looks_like_opt(token):
+                    original_name, long_sep, value = token.partition("=")
+                    name = normalize(original_name)
+
+                    if name in tables.long_opts:
+                        # any prefix, matching long opt
+                        opt = tables.long_opts[name]
+                        param_order.append(opt)
+                        takes_value = not (opt.is_flag or opt.count)
+
+                        if long_sep:
+                            # key=value, only valid if the option takes a value
+                            if not takes_value:
+                                message = _(
+                                    "Option {name!r} does not take a value."
+                                ).format(name=original_name)
+                                raise BadOptionUsage(original_name, message, ctx=ctx)
+
+                            tokens.append(value)
+                            looking_opt = opt
+                            looking_opt_name = original_name
+                            looking_for = lf_value
+                        elif not takes_value:
+                            # no attached value, and no value needed
+                            values[opt.name].append(flag_value(opt, name))
+                        else:
+                            # no attached value, and a value may be needed
+                            looking_opt = opt
+                            looking_opt_name = original_name
+
+                            if opt._flag_needs_value:
+                                looking_for = lf_value_or_opt
+                            else:
+                                looking_for = lf_value
+                    elif token[:2] in tables.opt_prefixes:
+                        # long prefix, no matching long opt
+                        if not ctx.ignore_unknown_options:
+                            raise NoSuchOption(
+                                name,
+                                message=_("No such option {name!r}.").format(
+                                    name=original_name
+                                ),
+                                possibilities=tables.long_opts,
+                                ctx=ctx,
+                            )
+
+                        rest.append(token)
+                    else:
+                        # short prefix, try short opts
+                        prefix = token[0]
+                        chars = token[1:]
+                        unmatched = []
+
+                        for i, c in enumerate(chars, 1):
+                            original_name = f"{prefix}{c}"
+                            name = normalize(original_name)
+
+                            if name not in tables.short_opts:
+                                if not ctx.ignore_unknown_options:
+                                    raise NoSuchOption(name, ctx=ctx)
+
+                                unmatched.append(c)
+                                continue
+
+                            opt = tables.short_opts[name]
+                            param_order.append(opt)
+
+                            if opt.is_flag or opt.count:
+                                # Record the flag, then continue trying short opts.
+                                values[opt.name].append(flag_value(opt, name))
+                                continue
+
+                            # Not a flag, stop trying short options and begin
+                            # looking for values.
+                            looking_opt = opt
+                            looking_opt_name = original_name
+                            value = chars[i:]
+
+                            if value:
+                                # Use any remaining chars as a value.
+                                tokens.append(value)
+                                looking_for = lf_value
+                            elif opt._flag_needs_value:
+                                looking_for = lf_value_or_opt
+                            else:
+                                looking_for = lf_value
+
+                            break
+
+                        if unmatched:
+                            # If unknown options are allowed, add any unused chars
+                            # back as a single name with the same prefix.
+                            rest.append(f"{prefix}{''.join(unmatched)}")
+                else:
+                    # an argument
+                    rest.append(token)
+
+                    if not ctx.allow_interspersed_args:
+                        # If interspersed isn't allowed, all remaining
+                        # tokens are considered arguments.
+                        rest.extend(reversed(tokens))
+                        tokens.clear()
+            elif looking_for == lf_value_or_opt:
+                # The current opt optionally takes a value. Look at the
+                # token then put it back.
+                assert looking_opt is not None
+                tokens.append(token)
+
+                if (looking_opt.nargs == 1 and looks_like_opt(token)) or len(
+                    tokens
+                ) < looking_opt.nargs:
+                    # Next token is an opt, or there aren't enough tokens left.
+                    # Mark the current opt as needing a value, handled during
+                    # processing.
+                    values[looking_opt.name].append(FLAG_NEEDS_VALUE)
+                    looking_opt = looking_opt_name = None
+                    looking_for = lf_any
+                else:
+                    # Next token will be used as a value.
+                    looking_for = lf_value
+            elif looking_for == lf_value:
+                # The current opt requires at least one value.
+                assert looking_opt is not None and looking_opt_name is not None
+
+                if looking_opt.nargs == 1:
+                    # Exactly one value required
+                    values[looking_opt.name].append(token)
+                else:
+                    # More than one value required
+                    need_n = looking_opt.nargs - 1
+
+                    if len(tokens) < need_n:
+                        message = ngettext(
+                            "Option {name!r} requires {nargs} values but 1 was given.",
+                            "Option {name!r} requires {nargs} values"
+                            " but {len} were given.",
+                            len(tokens) + 1,
+                        ).format(
+                            name=looking_opt_name,
+                            nargs=looking_opt.nargs,
+                            len=len(tokens) + 1,
+                        )
+                        raise BadOptionUsage(looking_opt_name, message, ctx=ctx)
+
+                    values[looking_opt.name].append(
+                        (token, *reversed(tokens[-need_n:]))
+                    )
+                    del tokens[-need_n:]
+
+                looking_opt = looking_opt_name = None
+                looking_for = lf_any
+
+        if looking_for == lf_value_or_opt:
+            # No more tokens, mark the current opt to get a value later.
+            assert looking_opt is not None
+            values[looking_opt.name].append(FLAG_NEEDS_VALUE)
+        elif looking_for == lf_value:
+            # No more tokens, but the current opt still required a value.
+            assert looking_opt is not None and looking_opt_name is not None
+            message = ngettext(
+                "Option {name!r} requires a value.",
+                "Option {name!r} requires {nargs} values.",
+                looking_opt.nargs,
+            ).format(name=looking_opt_name, nargs=looking_opt.nargs)
+            raise BadOptionUsage(looking_opt_name, message, ctx=ctx)
+
+    @staticmethod
+    def _assign_args(
+        ctx: Context,
+        arg_params: list[Argument],
+        rest: list[str],
+        values: defaultdict[str, list[t.Any]],
+        param_order: list[Parameter],
+    ) -> None:
+        """Assign the remaining tokens to the positional arguments in order.
+
+        Consumes ``arg_params`` and ``rest`` in place, so that if an error is
+        raised and ignored for resilient parsing, ``rest`` still holds the
+        tokens that weren't assigned.
+
+        :raise BadArgumentUsage: An argument has some but not all of its values.
+        """
+        # Treat args as a stack, with the first at the top.
+        arg_params.reverse()
+
+        while arg_params:
+            arg = arg_params.pop()
+            param_order.append(arg)
+
+            # Missing values aren't recorded, so the value can come from an env
+            # var or default, or be reported as missing during processing.
+            if arg.nargs == -1:
+                need_n = sum(p.nargs for p in arg_params if p.nargs > 0)
+
+                if need_n:
+                    buffer = rest[:-need_n]
+                    del rest[:-need_n]
+                else:
+                    buffer = rest[:]
+                    rest.clear()
+
+                if buffer:
+                    values[arg.name].append(tuple(buffer))
+
+                # Apply a proper fix once decide what to do for optional
+                # arguments after a variadic. Compatibility with the old
+                # parser: when optional arguments are after a variadic,
+                # are filled from the right, so with too few tokens
+                # the leftmost ones are the ones left missing. It
+                # does not take into account whether the argument is
+                # optional or required.
+                while arg_params and need_n > len(rest):
+                    skipped = arg_params.pop()
+                    param_order.append(skipped)
+                    need_n -= skipped.nargs
+            elif arg.nargs == 1:
+                if rest:
+                    values[arg.name].append(rest.pop(0))
+            elif len(rest) >= arg.nargs:
+                values[arg.name].append(tuple(rest[: arg.nargs]))
+                del rest[: arg.nargs]
+            elif rest and ctx.resilient_parsing and ctx.allow_extra_args:
+                # Extra args would be treated as the next chained command, so
+                # consume the partial value instead. It isn't recorded, so shell
+                # completion still sees the argument as incomplete.
+                rest.clear()
+            elif rest:
+                message = ngettext(
+                    "Argument {name!r} requires {nargs} values but 1 was given.",
+                    "Argument {name!r} requires {nargs} values but {len} were given.",
+                    len(rest),
+                ).format(name=arg.make_metavar(ctx), nargs=arg.nargs, len=len(rest))
+                raise BadArgumentUsage(message, ctx=ctx)
 
     def invoke(self, ctx: Context) -> t.Any:
         """Given a context, this invokes the attached callback (if it exists)
@@ -1478,7 +1893,7 @@ class Command:
                 results.extend(
                     CompletionItem(name, help=command.get_short_help_str())
                     for name, command in _complete_visible_commands(ctx, incomplete)
-                    if name not in ctx._protected_args
+                    if name not in ctx.args
                 )
 
         return results
@@ -2026,27 +2441,13 @@ class Group(Command):
                 with formatter.section(_("Commands")):
                     formatter.write_dl(rows)
 
-    def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
-        if not args and self.no_args_is_help and not ctx.resilient_parsing:
-            raise NoArgsIsHelpError(ctx)
-
-        rest = super().parse_args(ctx, args)
-
-        if self.chain:
-            ctx._protected_args = rest
-            ctx.args = []
-        elif rest:
-            ctx._protected_args, ctx.args = rest[:1], rest[1:]
-
-        return ctx.args
-
     def invoke(self, ctx: Context) -> t.Any:
         def _process_result(value: t.Any) -> t.Any:
             if self._result_callback is not None:
                 value = ctx.invoke(self._result_callback, value, **ctx.params)
             return value
 
-        if not ctx._protected_args:
+        if not ctx.args:
             if self.invoke_without_command:
                 # No subcommand was invoked, so the result callback is
                 # invoked with the group return value for regular
@@ -2056,10 +2457,8 @@ class Group(Command):
                     return _process_result([] if self.chain else rv)
             ctx.fail(_("Missing command."))
 
-        # Fetch args back out
-        args = [*ctx._protected_args, *ctx.args]
+        args = ctx.args
         ctx.args = []
-        ctx._protected_args = []
 
         # If we're not in chain mode, we only allow the invocation of a
         # single command but we also inform the current context about the
@@ -2111,28 +2510,31 @@ class Group(Command):
     def resolve_command(
         self, ctx: Context, args: list[str]
     ) -> tuple[str | None, Command | None, list[str]]:
-        cmd_name = make_str(args[0])
+        name = original_name = args[0]
+        cmd = self.get_command(ctx, name)
 
-        # Get the command
-        cmd = self.get_command(ctx, cmd_name)
-
-        # If we can't find the command but there is a normalization
-        # function available, we try with that one.
+        # If there's no exact match, try matching the normalized name.
         if cmd is None and ctx.token_normalize_func is not None:
-            cmd_name = ctx.token_normalize_func(cmd_name)
-            cmd = self.get_command(ctx, cmd_name)
+            name = ctx.token_normalize_func(name)
+            cmd = self.get_command(ctx, name)
 
-        # If we don't find the command we want to show an error message
-        # to the user that it was not provided.  However, there is
-        # something else we should do: if the first argument looks like
-        # an option we want to kick off parsing again for arguments to
-        # resolve things like --help which now should go to the main
-        # place.
-        if cmd is None and not ctx.resilient_parsing:
-            if _split_opt(cmd_name)[0]:
+        if cmd is None:
+            if ctx.resilient_parsing:
+                return None, None, args[1:]
+
+            # Parsing stops at the first argument, so options like --help may be
+            # left over. Parse them again so they can be handled.
+            if _split_opt(original_name)[0]:
                 self.parse_args(ctx, args)
-            raise NoSuchCommand(cmd_name, possibilities=self.commands, ctx=ctx)
-        return cmd_name if cmd else None, cmd, args[1:]
+
+            raise NoSuchCommand(
+                name,
+                message=_("No such command {name!r}.").format(name=original_name),
+                possibilities=self.commands,
+                ctx=ctx,
+            )
+
+        return name, cmd, args[1:]
 
     def shell_complete(self, ctx: Context, incomplete: str) -> list[CompletionItem]:
         """Return a list of completions for the incomplete value. Looks
@@ -2389,7 +2791,17 @@ class Parameter(ABC):
             warnings.warn(
                 f"{cls.__name__} overrides 'human_readable_name'. Click no"
                 " longer reads that property. Override 'spec' instead. Click"
-                " will remove 'human_readable_name' in 9.0.",
+                " will remove 'human_readable_name' in a future release.",
+                DeprecationWarning,
+                stacklevel=_outside_click_stacklevel(skip=("abc",)),
+            )
+
+        if "consume_value" in cls.__dict__:
+            import warnings
+
+            warnings.warn(
+                f"{cls.__name__} overrides 'consume_value'. That method is"
+                " deprecated and will be removed.",
                 DeprecationWarning,
                 stacklevel=_outside_click_stacklevel(skip=("abc",)),
             )
@@ -2549,7 +2961,7 @@ class Parameter(ABC):
         warnings.warn(
             f"{self.param_type_name.capitalize()} {list(decls)!r} uses {name!r}"
             f" as its name, {reason}. This is deprecated and will raise a"
-            " TypeError in Click 9.0.",
+            " TypeError in a future Click release.",
             DeprecationWarning,
             stacklevel=_outside_click_stacklevel(),
         )
@@ -2662,10 +3074,27 @@ class Parameter(ABC):
 
         return value
 
-    @abstractmethod
-    def add_to_parser(self, parser: _OptionParser, ctx: Context) -> None: ...
-
     def consume_value(
+        self, ctx: Context, opts: cabc.Mapping[str, t.Any]
+    ) -> tuple[t.Any, ParameterSource]:
+        """Returns the parameter value and the source it came from.
+
+        .. deprecated:: 9.0.0
+            Will be removed. Click still calls an override in a subclass
+            until then.
+
+        :meta private:
+        """
+        import warnings
+
+        warnings.warn(
+            "'consume_value' is deprecated and will be removed.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self._consume_value(ctx, opts)
+
+    def _consume_value(
         self, ctx: Context, opts: cabc.Mapping[str, t.Any]
     ) -> tuple[t.Any, ParameterSource]:
         """Returns the parameter value produced by the parser.
@@ -2679,7 +3108,8 @@ class Parameter(ABC):
         :meta private:
         """
         # Collect from the parse the value passed by the user to the CLI.
-        value = opts.get(self.name, UNSET)
+        value: t.Any = opts.get(self.name, UNSET)
+
         # If the value is set, it means it was sourced from the command line by the
         # parser, otherwise it left unset by default.
         source = (
@@ -2915,6 +3345,38 @@ class Parameter(ABC):
     ) -> tuple[t.Any, list[str]]:
         """Process the value produced by the parser from user input.
 
+        This resolves the value from the command line, environment variable,
+        default map, default, or prompt, converts it, runs the :attr:`callback`,
+        and stores the result in :attr:`Context.params`.
+
+        An override must always call ``super().handle_parse_result()``, which
+        does all of the above.
+
+        Work done before calling ``super()`` can change the value. ``opts`` maps
+        each parameter :attr:`name` to the value given on the command line,
+        which is the last occurrence, or a list of every occurrence if
+        :attr:`multiple` is set. Pass a modified copy to supply or rewrite the
+        value.
+
+        .. code-block:: python
+
+            def handle_parse_result(self, ctx, opts, args):
+                if self.name not in opts:
+                    opts = {**opts, self.name: "kiwi"}
+                return super().handle_parse_result(ctx, opts, args)
+
+        Work done after calling ``super()`` can observe the result. The value
+        is in ``ctx.params[self.name]`` and its source is returned by
+        :meth:`Context.get_parameter_source`. Use this to record or react to
+        the final value.
+        """
+        return self._handle_parse_result(ctx, opts, args)
+
+    def _handle_parse_result(
+        self, ctx: Context, opts: cabc.Mapping[str, t.Any], args: list[str]
+    ) -> tuple[t.Any, list[str]]:
+        """Process the value produced by the parser from user input.
+
         Always process the value through the Parameter's :attr:`type`, wherever it
         comes from.
 
@@ -2933,7 +3395,10 @@ class Parameter(ABC):
         existing_default_explicit = ctx._param_default_explicit.get(self.name, False)
 
         with augment_usage_errors(ctx, param=self):
-            value, source = self.consume_value(ctx, opts)
+            if type(self).consume_value is not Parameter.consume_value:
+                value, source = self.consume_value(ctx, opts)
+            else:
+                value, source = self._consume_value(ctx, opts)
 
             # Record the source before processing so eager callbacks and type
             # conversion can inspect it. Restored after arbitration if this
@@ -2992,7 +3457,7 @@ class Parameter(ABC):
             # Lost arbitration; restore the winning option's source.
             ctx.set_parameter_source(self.name, existing_source)
         # else: ctx.params[self.name] was populated by code that bypassed
-        # handle_parse_result (from another option's callback for example). Keep
+        # _handle_parse_result (from another option's callback for example). Keep
         # the provisional source recorded before process_value so downstream
         # lookups don't return ``None``.
 
@@ -3221,8 +3686,8 @@ class Option(Parameter):
         """Value the function receives when this flag is activated on the command line.
 
         Resolves a missing :attr:`flag_value` to ``True`` for actual flag options and
-        ``None`` otherwise. Used by the parser bridge (:meth:`add_to_parser`) and the
-        runtime (:meth:`consume_value`) so :attr:`flag_value` can keep the :data:`UNSET`
+        ``None`` otherwise. Used by the parser (:meth:`Command.parse_args`) and the
+        runtime (``_consume_value``) so :attr:`flag_value` can keep the :data:`UNSET`
         sentinel for "did the user pass one?" introspection.
         """
         if self.flag_value is UNSET:
@@ -3424,9 +3889,9 @@ class Option(Parameter):
         import warnings
 
         warnings.warn(
-            f"Option {list(decls)!r} uses {name!r} as its name. Click 9.0"
-            f" lower cases an explicit name like any other declaration, naming"
-            f" {normalized!r} instead.",
+            f"Option {list(decls)!r} uses {name!r} as its name. A future Click"
+            f" release will lower cases an explicit name like any other"
+            f" declaration, naming {normalized!r} instead.",
             DeprecationWarning,
             stacklevel=_outside_click_stacklevel(),
         )
@@ -3497,48 +3962,6 @@ class Option(Parameter):
         self._check_name_is_usable(name, decls)
 
         return name, opts, secondary_opts
-
-    def add_to_parser(self, parser: _OptionParser, ctx: Context) -> None:
-        if self.multiple:
-            action = "append"
-        elif self.count:
-            action = "count"
-        else:
-            action = "store"
-
-        if self.is_flag:
-            action = f"{action}_const"
-
-            if self.is_bool_flag and self.secondary_opts:
-                parser.add_option(
-                    obj=self, opts=self.opts, dest=self.name, action=action, const=True
-                )
-                parser.add_option(
-                    obj=self,
-                    opts=self.secondary_opts,
-                    dest=self.name,
-                    action=action,
-                    const=False,
-                )
-            else:
-                parser.add_option(
-                    obj=self,
-                    opts=self.opts,
-                    dest=self.name,
-                    action=action,
-                    # ``flag_activation_value`` resolves UNSET to the right parser-store
-                    # constant (``True`` for bool flags) so the raw :attr:`flag_value`
-                    # can keep the sentinel.
-                    const=self.flag_activation_value,
-                )
-        else:
-            parser.add_option(
-                obj=self,
-                opts=self.opts,
-                dest=self.name,
-                action=action,
-                nargs=self.nargs,
-            )
 
     def get_help_spec(self, ctx: Context) -> str:
         """Returns the left column of the option's help record: its spellings
@@ -3780,7 +4203,7 @@ class Option(Parameter):
             # boolean: a truthy reading activates the flag and the function receives
             # ``flag_value``; a falsy reading produces ``False``; an unrecognized
             # reading falls through as ``None``. Folding the substitution here means
-            # :meth:`consume_value` no longer has to repeat it in a source-checked
+            # ``_consume_value`` no longer has to repeat it in a source-checked
             # branch.
             if rv == self.flag_value:
                 return self.flag_value
@@ -3800,8 +4223,8 @@ class Option(Parameter):
 
         return rv
 
-    def consume_value(
-        self, ctx: Context, opts: cabc.Mapping[str, Parameter]
+    def _consume_value(
+        self, ctx: Context, opts: cabc.Mapping[str, t.Any]
     ) -> tuple[t.Any, ParameterSource]:
         """For :class:`Option`, the value can be collected from an interactive prompt
         if the option is a flag that needs a value (and the :attr:`prompt` property is
@@ -3812,7 +4235,7 @@ class Option(Parameter):
 
         :meta private:
         """
-        value, source = super().consume_value(ctx, opts)
+        value, source = super()._consume_value(ctx, opts)
 
         # The parser emits a sentinel when a flag is allowed to be used without a value.
         # Resolve it to a prompt or to the activation value depending on the option's
@@ -3989,9 +4412,6 @@ class Argument(Parameter):
         if ctx is not None:
             return f"'{self.get_help_spec(ctx)}'"
         return f"'{self.spec}'"
-
-    def add_to_parser(self, parser: _OptionParser, ctx: Context) -> None:
-        parser.add_argument(dest=self.name, nargs=self.nargs, obj=self)
 
 
 def __getattr__(name: str) -> object:

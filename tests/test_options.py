@@ -13,8 +13,8 @@ import pytest
 import click
 from click import Option
 from click import UNPROCESSED
+from click._base_utils import _split_opt
 from click._utils import UNSET
-from click.parser import _split_opt
 from click.testing import CliRunner
 
 
@@ -42,6 +42,18 @@ def test_invalid_option(runner):
     assert "name was passed (foo)" in message
     assert "declare an argument" in message
     assert "'--foo'" in message
+
+
+def test_invalid_option_start_character(runner):
+    @click.command()
+    @click.option("fruit-name")
+    def cli(fruit_name):
+        pass
+
+    with pytest.raises(
+        ValueError, match=r"Invalid start character for option \(fruit-name\)"
+    ):
+        runner.invoke(cli, [], catch_exceptions=False)
 
 
 @pytest.mark.parametrize("deprecated", [True, "USE B INSTEAD"])
@@ -224,6 +236,67 @@ def test_suggest_possible_options(runner, value, expect):
     )
     result = runner.invoke(cli, [value])
     assert expect in result.output
+
+
+@pytest.mark.parametrize(
+    "opt_params", [{"is_flag": True}, {"count": True}], ids=["flag", "count"]
+)
+def test_flag_does_not_take_value(runner, opt_params):
+    @click.command()
+    @click.option("--flag", **opt_params)
+    def cli(flag):
+        pass
+
+    result = runner.invoke(cli, ["--flag=value"])
+    assert result.exit_code == 2
+    assert "Error: Option '--flag' does not take a value." in result.output
+
+
+@pytest.mark.parametrize(
+    ("nargs", "args", "expect"),
+    [
+        (2, ["--point", "1"], "Option '--point' requires 2 values but 1 was given."),
+        (
+            3,
+            ["--point", "1", "2"],
+            "Option '--point' requires 3 values but 2 were given.",
+        ),
+        (3, ["--point=1", "2"], "Option '--point' requires 3 values but 2 were given."),
+        (2, ["-p1"], "Option '-p' requires 2 values but 1 was given."),
+        (2, ["--point"], "Option '--point' requires 2 values."),
+    ],
+)
+def test_nargs_too_few_values(runner, nargs, args, expect):
+    @click.command()
+    @click.option("-p", "--point", nargs=nargs, type=int)
+    def cli(point):
+        pass
+
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 2
+    assert f"Error: {expect}" in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        (["-ab"], (True, True, None)),
+        (["-ba"], (True, True, None)),
+        (["-abo", "value"], (True, True, "value")),
+        (["-abovalue"], (True, True, "value")),
+        (["-aovalue"], (True, False, "value")),
+    ],
+)
+def test_bundled_short_flags(runner, args, expect):
+    @click.command()
+    @click.option("-a", is_flag=True)
+    @click.option("-b", is_flag=True)
+    @click.option("-o")
+    def cli(a, b, o):
+        return a, b, o
+
+    result = runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
+    assert result.return_value == expect
 
 
 def test_multiple_required(runner):
@@ -1053,6 +1126,32 @@ def test_custom_validation(runner):
 
     result = runner.invoke(cmd, ["--foo", "42"])
     assert result.output == "42\n"
+
+
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        (["--num", "-1"], "-1 None ()"),
+        (["--num=-1"], "-1 None ()"),
+        (["-n", "-1"], "-1 None ()"),
+        (["-n-1"], "-1 None ()"),
+        (["-vn", "-1"], "-1 None ()"),
+        (["--pair", "-1", "-2"], "None (-1, -2) ()"),
+        (["-m", "-1", "-m", "-2"], "None None (-1, -2)"),
+    ],
+)
+def test_negative_int_option_value(runner, args, expect):
+    @click.command()
+    @click.option("-n", "--num", type=int)
+    @click.option("--pair", type=int, nargs=2)
+    @click.option("-m", "--many", type=int, multiple=True)
+    @click.option("-v", is_flag=True)
+    def cli(num, pair, many, v):
+        click.echo(f"{num} {pair} {many}")
+
+    result = runner.invoke(cli, args)
+    assert not result.exception
+    assert result.output == f"{expect}\n"
 
 
 def test_callback_validates_prompt(runner, monkeypatch):
@@ -2334,15 +2433,15 @@ def test_choice_default_rendering(runner, choices, default, default_string):
         ),
     ],
 )
-def test_duplicate_names_warning(runner, opts_one, opts_two):
+def test_duplicate_names_error(opts_one, opts_two):
     @click.command()
     @click.option(*opts_one)
     @click.option(*opts_two)
     def cli(one, two):
         pass
 
-    with pytest.warns(UserWarning):
-        runner.invoke(cli, [])
+    with pytest.raises(TypeError, match="used more than once"):
+        cli.make_context("cli", [])
 
 
 OBJECT_SENTINEL = object()
@@ -2366,14 +2465,26 @@ class EnumSentinel(enum.Enum):
     (
         # Option default to None.
         ([], None),
-        # Config has no default value, and no flag value, so it requires an argument.
+        # Config has no default value, and no flag value, so it requires a value.
         (
             ["--config"],
-            re.compile(re.escape("Error: Option '--config' requires an argument.\n")),
+            re.compile(
+                re.escape(
+                    "Usage: main [OPTIONS]\n"
+                    "Try 'main --help' for help.\n\n"
+                    "Error: Option '--config' requires a value.\n"
+                )
+            ),
         ),
         (
             ["--no-config", "--config"],
-            re.compile(re.escape("Error: Option '--config' requires an argument.\n")),
+            re.compile(
+                re.escape(
+                    "Usage: main [OPTIONS]\n"
+                    "Try 'main --help' for help.\n\n"
+                    "Error: Option '--config' requires a value.\n"
+                )
+            ),
         ),
         # Passing --no-config defaults to the sentinel value because of the flag_value,
         # and then the custom type receives that sentinel and returns a message.
@@ -2515,11 +2626,17 @@ class Class2:
             EngineType.OSS,
         ),
         # The option has not enough parameters to be detected as flag-like, so it
-        # requires an argument.
+        # requires a value.
         (
             {"type": EngineType, "default": EngineType.OSS},
             ["--pro"],
-            re.compile(re.escape("Error: Option '--pro' requires an argument.\n")),
+            re.compile(
+                re.escape(
+                    "Usage: scan [OPTIONS]\n"
+                    "Try 'scan --help' for help.\n\n"
+                    "Error: Option '--pro' requires a value.\n"
+                )
+            ),
         ),
         ({"type": EngineType, "default": EngineType.OSS}, [], EngineType.OSS),
         # If a flag value is set, it is returned instead of the default value.
@@ -3686,7 +3803,7 @@ def test_flag_group_unset_vs_none_vs_explicit(
     assert result.output == repr(expected)
 
 
-def test_flag_group_competition_duplicate_option_name(runner):
+def test_flag_group_competition_duplicate_option_name():
     """The same option name declared twice on the same command is a user
     error.
     """
@@ -3697,8 +3814,114 @@ def test_flag_group_competition_duplicate_option_name(runner):
     def cli(xyz):
         click.echo(repr(xyz), nl=False)
 
-    with pytest.warns(UserWarning, match="used more than once"):
-        runner.invoke(cli, [])
+    with pytest.raises(TypeError, match="'--xyz' is used more than once"):
+        cli.make_context("cli", [])
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param("--dark/--pale", "--dark/--dim", id="on-on"),
+        pytest.param("--dark/--pale", "--dim/--dark", id="on-off"),
+        pytest.param("--pale/--dark", "--dark/--dim", id="off-on"),
+        pytest.param("--pale/--dark", "--dim/--dark", id="off-off"),
+    ],
+)
+def test_boolean_switches_sharing_a_name(first, second):
+    """A name shared by two boolean switches, on either side of the slash,
+    makes one of them unreachable.
+    """
+
+    @click.command()
+    @click.option(first, "first", default=None)
+    @click.option(second, "second", default=None)
+    def cli(first, second):
+        pass
+
+    with pytest.raises(TypeError, match="'--dark' is used more than once"):
+        cli.make_context("cli", ["--dark"])
+
+
+@pytest.mark.parametrize(
+    ("params", "first", "second"),
+    [
+        pytest.param(
+            [click.Option(["-s/-S"], default=None)], "-s", "-S", id="secondary"
+        ),
+        pytest.param(
+            [
+                click.Option(["-v", "verbose"], is_flag=True),
+                click.Option(["-V", "version"], is_flag=True),
+            ],
+            "-v",
+            "-V",
+            id="separate options",
+        ),
+        pytest.param(
+            [
+                click.Option(["-V", "version"], is_flag=True),
+                click.Option(["-v", "verbose"], is_flag=True),
+            ],
+            "-V",
+            "-v",
+            id="separate options reversed",
+        ),
+    ],
+)
+def test_option_names_collide_after_normalization(params, first, second):
+    """Names that only become equal after normalization would silently make one
+    of them unreachable.
+    """
+    cli = click.Command(
+        "cli", params=params, context_settings={"token_normalize_func": str.lower}
+    )
+
+    with pytest.raises(TypeError, match=f"'{first}' and '{second}' both normalize"):
+        cli.make_context("cli", [])
+
+
+@pytest.mark.parametrize("args", [["--Foo", "1"], ["--foo", "1"], ["--FOO", "1"]])
+def test_option_names_of_same_option_normalize_together(args):
+    """Spellings of the same option that normalize to one name are harmless."""
+    cli = click.Command(
+        "cli",
+        params=[click.Option(["--Foo", "--foo"])],
+        context_settings={"token_normalize_func": str.lower},
+    )
+    assert cli.make_context("cli", args).params == {"foo": "1"}
+
+
+def test_duplicate_option_name_with_normalization():
+    """An identical spelling declared twice is reported as a duplicate, not as
+    a normalization collision.
+    """
+    cli = click.Command(
+        "cli",
+        params=[click.Option(["--xyz"]), click.Option(["--xyz"])],
+        context_settings={"token_normalize_func": str.lower},
+    )
+
+    with pytest.raises(TypeError, match="'--xyz' is used more than once"):
+        cli.make_context("cli", ["--XYZ", "value"])
+
+
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        (["-v"], {"verbose": True, "version": False}),
+        (["-V"], {"verbose": False, "version": True}),
+    ],
+)
+def test_option_names_differing_in_case_without_normalization(args, expect):
+    """Without a normalize function, names that differ only in case are distinct."""
+    cli = click.Command(
+        "cli",
+        params=[
+            click.Option(["-v", "verbose"], is_flag=True),
+            click.Option(["-V", "version"], is_flag=True),
+        ],
+    )
+    assert cli.make_context("cli", args).params == expect
 
 
 def test_argument_sharing_param_name_warning(runner):

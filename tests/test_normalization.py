@@ -1,3 +1,5 @@
+import pytest
+
 import click
 
 CONTEXT_SETTINGS = dict(token_normalize_func=lambda x: x.lower())
@@ -61,3 +63,27 @@ def test_command_normalization(runner):
 
     result = runner.invoke(cli, ["FOO"])
     assert result.output == "here!\n"
+
+
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        pytest.param(["--rippe"], "Did you mean '--ripe'?", id="option-lowercase"),
+        pytest.param(["--RIPPE"], "Did you mean '--ripe'?", id="option-uppercase"),
+        pytest.param(["peeel"], "Did you mean 'peel'?", id="command-lowercase"),
+        pytest.param(["PEEEL"], "Did you mean 'peel'?", id="command-uppercase"),
+    ],
+)
+def test_suggestion_with_normalize_func(runner, args, expect):
+    @click.group(context_settings={"token_normalize_func": str.lower})
+    @click.option("--ripe", is_flag=True)
+    def cli(ripe):
+        pass
+
+    @cli.command()
+    def peel():
+        pass
+
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 2
+    assert expect in result.output

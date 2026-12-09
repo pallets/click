@@ -105,6 +105,30 @@ def test_chained():
     assert _get_words(cli, ["get"], "s") == ["set", "start"]
 
 
+@pytest.mark.parametrize(
+    ("args", "incomplete", "expect"),
+    [
+        pytest.param(["move"], "", ["north", "south"], id="first-value"),
+        pytest.param(["move", "north"], "", ["north", "south"], id="second-value"),
+        pytest.param(["move", "north"], "s", ["south"], id="second-value-prefix"),
+        pytest.param(["move", "north", "south"], "", ["stop"], id="next-command"),
+    ],
+)
+def test_chained_argument_nargs(args, incomplete, expect):
+    cli = Group(
+        "cli",
+        chain=True,
+        commands=[
+            Command(
+                "move",
+                params=[Argument(["point"], type=Choice(["north", "south"]), nargs=2)],
+            ),
+            Command("stop"),
+        ],
+    )
+    assert _get_words(cli, args, incomplete) == expect
+
+
 def test_help_option():
     cli = Group("cli", commands=[Command("with"), Command("no", add_help_option=False)])
     assert _get_words(cli, ["with"], "--") == ["--help"]

@@ -1,3 +1,5 @@
+import pytest
+
 import click
 
 
@@ -110,3 +112,30 @@ def test_group_group_class_self(runner):
     group = CustomGroup()
     subgroup = group.group()(lambda: None)
     assert type(subgroup) is CustomGroup
+
+
+@pytest.mark.parametrize(
+    ("rewrite", "args", "expect"),
+    [
+        pytest.param(lambda value: "kiwi", [], "kiwi", id="write"),
+        pytest.param(
+            lambda value: value.upper(),
+            ["--fruit", "kiwi"],
+            "KIWI",
+            id="read-and-write",
+        ),
+    ],
+)
+def test_handle_parse_result_rewrites_opts(runner, rewrite, args, expect):
+    class RewriteOption(click.Option):
+        def handle_parse_result(self, ctx, opts, args):
+            opts = {**opts, self.name: rewrite(opts.get(self.name))}
+            return super().handle_parse_result(ctx, opts, args)
+
+    @click.command()
+    @click.option("--fruit", cls=RewriteOption)
+    def cli(fruit):
+        return fruit
+
+    result = runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
+    assert result.return_value == expect

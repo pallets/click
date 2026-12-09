@@ -974,6 +974,135 @@ def test_nargs_specified_plus_star_ordering(runner):
 
 
 @pytest.mark.parametrize(
+    ("params", "args", "expect"),
+    [
+        # Usage: cli [CITIES]... [UNIT] DAY
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["unit"], default="celsius"),
+                click.Argument(["day"]),
+            ],
+            ["kelvin", "monday"],
+            {"cities": (), "unit": "kelvin", "day": "monday"},
+            id="optional-then-required-two-values",
+        ),
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["unit"], default="celsius"),
+                click.Argument(["day"]),
+            ],
+            ["monday"],
+            {"cities": (), "unit": "celsius", "day": "monday"},
+            id="optional-then-required-one-value",
+        ),
+        # Usage: cli [CITIES]... DAY [UNIT]
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["day"]),
+                click.Argument(["unit"], default="celsius"),
+            ],
+            ["monday", "kelvin"],
+            {"cities": (), "day": "monday", "unit": "kelvin"},
+            id="required-then-optional-two-values",
+        ),
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["day"]),
+                click.Argument(["unit"], default="celsius"),
+            ],
+            ["monday"],
+            click.MissingParameter,
+            id="required-then-optional-one-value",
+        ),
+    ],
+)
+def test_variadic_then_optional_and_required(runner, params, args, expect):
+    cli = click.Command("cli", params=params, callback=lambda **kw: kw)
+
+    if isinstance(expect, type):
+        with pytest.raises(expect):
+            runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
+    else:
+        result = runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
+        assert result.return_value == expect
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param(
+            [
+                click.Argument(["unit"], default="celsius"),
+                click.Argument(["cities"], nargs=-1, required=True),
+            ],
+            id="default",
+        ),
+        pytest.param(
+            [
+                click.Argument(["day"]),
+                click.Argument(["unit"], required=False),
+                click.Argument(["cities"], nargs=-1, required=True),
+            ],
+            id="after-required",
+        ),
+    ],
+)
+@pytest.mark.parametrize("args", [[], ["paris"]])
+def test_optional_before_required_variadic_is_ambiguous(runner, params, args):
+    cli = click.Command("cli", params=params)
+
+    with pytest.raises(
+        TypeError,
+        match=(
+            "Parsing optional argument 'unit' before required variadic argument"
+            " 'cities' is ambiguous. Use an option instead."
+        ),
+    ):
+        runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
+
+
+def test_required_before_variadic_is_allowed(runner):
+    cli = click.Command(
+        "cli",
+        params=[click.Argument(["day"]), click.Argument(["cities"], nargs=-1)],
+        callback=lambda **kw: kw,
+    )
+    result = runner.invoke(
+        cli, ["monday", "paris"], standalone_mode=False, catch_exceptions=False
+    )
+    assert result.return_value == {"day": "monday", "cities": ("paris",)}
+
+
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        pytest.param([], {"unit": "celsius", "cities": ()}, id="no-values"),
+        pytest.param(["kelvin"], {"unit": "kelvin", "cities": ()}, id="one-value"),
+        pytest.param(
+            ["kelvin", "paris", "london"],
+            {"unit": "kelvin", "cities": ("paris", "london")},
+            id="many-values",
+        ),
+    ],
+)
+def test_optional_before_optional_variadic_is_allowed(runner, args, expect):
+    cli = click.Command(
+        "cli",
+        params=[
+            click.Argument(["unit"], default="celsius"),
+            click.Argument(["cities"], nargs=-1),
+        ],
+        callback=lambda **kw: kw,
+    )
+    result = runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
+    assert result.return_value == expect
+
+
+@pytest.mark.parametrize(
     ("argument_params", "args", "expected"),
     [
         # Any iterable with the same number of arguments as nargs is valid.
@@ -1092,6 +1221,17 @@ def test_bad_defaults_for_nargs(runner, default, message):
 
     result = runner.invoke(cmd, [])
     assert message in result.stderr
+
+
+def test_partial_values_for_nargs(runner):
+    @click.command()
+    @click.argument("a", nargs=2, type=int, default=(1, 2))
+    def cmd(a):
+        click.echo(repr(a))
+
+    result = runner.invoke(cmd, ["3"])
+    assert result.exception is not None
+    assert "Argument '[A]...' requires 2 values but 1 was given." in result.output
 
 
 def test_multiple_param_decls_not_allowed(runner):
