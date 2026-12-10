@@ -1,5 +1,20 @@
+import contextlib
+import tempfile
+
 from pallets_sphinx_themes import get_version
 from pallets_sphinx_themes import ProjectLink
+from pallets_sphinx_themes.themes.click.domain import ExampleRunner
+
+
+@contextlib.contextmanager
+def _isolated_filesystem(self):
+    with tempfile.TemporaryDirectory() as d, contextlib.chdir(d):
+        yield d
+
+
+# pallets-sphinx-themes looks this up for every click:run block, and Click 9.0
+# removed it from CliRunner. Remove once the theme stops requiring it.
+ExampleRunner.isolated_filesystem = _isolated_filesystem
 
 # Project --------------------------------------------------------------
 

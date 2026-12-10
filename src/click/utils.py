@@ -617,23 +617,3 @@ def _expand_args(
             out.extend(matches)
 
     return out
-
-
-def __getattr__(name: str) -> object:
-    import warnings
-
-    if name in {
-        "LazyFile",
-        "KeepOpenFile",
-        "make_default_short_help",
-        "PacifyFlushWrapper",
-        "safecall",
-    }:
-        warnings.warn(
-            f"'click.utils.{name}' is deprecated and will be removed in Click 9.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return globals()[f"_{name}"]
-
-    raise AttributeError(name)

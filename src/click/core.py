@@ -2763,17 +2763,6 @@ class Parameter(ABC):
     def __init_subclass__(cls, **kwargs: t.Any) -> None:
         super().__init_subclass__(**kwargs)
 
-        if "human_readable_name" in cls.__dict__:
-            import warnings
-
-            warnings.warn(
-                f"{cls.__name__} overrides 'human_readable_name'. Click no"
-                " longer reads that property. Override 'spec' instead. Click"
-                " will remove 'human_readable_name' in a future release.",
-                DeprecationWarning,
-                stacklevel=_outside_click_stacklevel(skip=("abc",)),
-            )
-
         if "consume_value" in cls.__dict__:
             import warnings
 
@@ -2959,26 +2948,6 @@ class Parameter(ABC):
             return self.name
 
         return max(self.opts, key=lambda opt: len(_split_opt(opt)[0]))
-
-    @property
-    def human_readable_name(self) -> str:
-        """Returns how the user spells this parameter on the command line.
-
-        .. deprecated:: 8.6.0
-            Will be removed in Click 9.0. Use :attr:`spec` instead. For an
-            option this returned the internal :attr:`name`, so the value
-            changes from ``times`` to ``--times``. Click no longer reads this
-            property, so an override in a subclass has no effect.
-        """
-        import warnings
-
-        warnings.warn(
-            "'human_readable_name' is deprecated and will be removed in Click"
-            " 9.0. Use 'spec' instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.spec
 
     def get_help_spec(self, ctx: Context) -> str:
         """Returns the left column of this parameter's help record.

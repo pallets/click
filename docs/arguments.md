@@ -163,7 +163,9 @@ And from the command line:
 
 .. click:run::
 
-    with isolated_filesystem():
+    import contextlib, tempfile
+
+    with tempfile.TemporaryDirectory() as d, contextlib.chdir(d):
         # Writing the file in the filesystem.
         with open('hello.txt', 'w') as f:
             f.write('Hello World!')
@@ -184,7 +186,9 @@ And from the command line:
 
 .. click:run::
 
-    with isolated_filesystem():
+    import contextlib, tempfile
+
+    with tempfile.TemporaryDirectory() as d, contextlib.chdir(d):
         # Writing the file in the filesystem.
         with open('hello.txt', 'w') as f:
             f.write('Hello World from second variable!')

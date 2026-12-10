@@ -215,9 +215,9 @@ group and the `random` tox environment in
 run the suite under `pytest-randomly` and `pytest-xdist` to surface ordering
 bugs and races.
 
-```{deprecated} 8.5.0
-{meth}`CliRunner.isolated_filesystem` is deprecated and will be removed in
-Click 9.0. Use a temporary directory with absolute paths, as shown above.
+```{versionchanged} 9.0.0
+`CliRunner.isolated_filesystem` is removed. Use a temporary directory with
+absolute paths, as shown above.
 ```
 
 ## Input Streams

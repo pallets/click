@@ -35,6 +35,16 @@ Unreleased
     `click.utils`.
   - `get_text_stream`, deprecated in 8.5, is removed from `click` and
     `click.utils`.
+  - `click.utils.LazyFile`, deprecated in 8.5, is removed.
+  - `click.utils.KeepOpenFile`, deprecated in 8.5, is removed.
+  - `click.utils.make_default_short_help`, deprecated in 8.5, is removed.
+  - `click.utils.PacifyFlushWrapper`, deprecated in 8.5, is removed.
+  - `click.utils.safecall`, deprecated in 8.5, is removed.
+  - `Parameter.human_readable_name` is removed. Use {attr}`Parameter.spec`
+    instead.
+  - `CliRunner.isolated_filesystem`, deprecated in 8.5, is removed. Use
+    {class}`tempfile.TemporaryDirectory` or pytest's `tmp_path` fixture with
+    absolute paths instead.
 
 - A parameter name that is not a valid Python identifier, or that is a Python
   keyword, is deprecated and will raise `TypeError` in a future Click release. {pr}`3866`
