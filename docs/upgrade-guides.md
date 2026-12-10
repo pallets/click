@@ -23,7 +23,9 @@ For each deprecation, provide a brief explanation, and direct users to new funct
 ### Removals with prior deprecation
 
 For each removal, provide a brief explanation, and direct users to new function / class if available. If possible, deprecate and remove in 10.0.0, rather than removing outright.
-- TBD
+- `BaseCommand` is removed. It was deprecated in 8.2, when `Command` became the base class for all commands. Use `Command` instead.
+- `MultiCommand` is removed. It was deprecated in 8.2, when it was merged into `Group`. Use `Group` instead.
+- `get_binary_stream` and `get_text_stream` are removed from `click` and `click.utils`. They were deprecated in 8.5. Use `sys.stdin.buffer` / `sys.stdout.buffer` for binary streams, and `sys.stdin` / `sys.stdout` (or `click.echo`) for text.
 
 ### Removals with no prior deprecation
 

@@ -25,6 +25,17 @@ Unreleased
   used. Use an option instead. {pr}`3924`
 
 - Drop support for Python 3.10. {pr}`3920` {pr}`3921`
+
+- Remove deprecated classes and functions:
+
+  - `BaseCommand`, deprecated in 8.2, is removed. Use {class}`Command`
+    instead.
+  - `MultiCommand`, deprecated in 8.2, is removed. Use {class}`Group` instead.
+  - `get_binary_stream`, deprecated in 8.5, is removed from `click` and
+    `click.utils`.
+  - `get_text_stream`, deprecated in 8.5, is removed from `click` and
+    `click.utils`.
+
 - A parameter name that is not a valid Python identifier, or that is a Python
   keyword, is deprecated and will raise `TypeError` in a future Click release. {pr}`3866`
 - An {class}`Option` name written as a Python identifier is deprecated when it

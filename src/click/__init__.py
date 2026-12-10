@@ -77,28 +77,6 @@ from .utils import open_file as open_file
 def __getattr__(name: str) -> object:
     import warnings
 
-    if name == "BaseCommand":
-        from .core import _BaseCommand
-
-        warnings.warn(
-            "'BaseCommand' is deprecated and will be removed in Click 9.0. Use"
-            " 'Command' instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return _BaseCommand
-
-    if name == "MultiCommand":
-        from .core import _MultiCommand
-
-        warnings.warn(
-            "'MultiCommand' is deprecated and will be removed in Click 9.0. Use"
-            " 'Group' instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return _MultiCommand
-
     if name == "__version__":
         import importlib.metadata
 
@@ -110,25 +88,5 @@ def __getattr__(name: str) -> object:
             stacklevel=2,
         )
         return importlib.metadata.version("click")
-
-    if name == "get_binary_stream":
-        from .utils import _get_binary_stream
-
-        warnings.warn(
-            "'get_binary_stream' is deprecated and will be removed in Click 9.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return _get_binary_stream
-
-    if name == "get_text_stream":
-        from .utils import _get_text_stream
-
-        warnings.warn(
-            "'get_text_stream' is deprecated and will be removed in Click 9.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return _get_text_stream
 
     raise AttributeError(name)

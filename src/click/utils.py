@@ -17,7 +17,6 @@ from ._compat import binary_streams
 from ._compat import open_stream
 from ._compat import should_strip_ansi
 from ._compat import strip_ansi
-from ._compat import text_streams
 from ._compat import WIN
 from .globals import resolve_color_default
 
@@ -333,9 +332,6 @@ def echo(
 def _get_binary_stream(name: t.Literal["stdin", "stdout", "stderr"]) -> t.BinaryIO:
     """Returns a system stream for byte processing.
 
-    .. deprecated:: 8.5.0
-        Will be removed in Click 9.0.
-
     :param name: the name of the stream to open.  Valid names are ``'stdin'``,
                  ``'stdout'`` and ``'stderr'``
 
@@ -345,33 +341,6 @@ def _get_binary_stream(name: t.Literal["stdin", "stdout", "stderr"]) -> t.Binary
     if opener is None:
         raise TypeError(_("Unknown standard stream '{name}'").format(name=name))
     return opener()
-
-
-def _get_text_stream(
-    name: t.Literal["stdin", "stdout", "stderr"],
-    encoding: str | None = None,
-    errors: str | None = "strict",
-) -> t.TextIO:
-    """Returns a system stream for text processing.
-
-    .. deprecated:: 8.5.0
-        Will be removed in Click 9.0.
-
-    This usually returns a wrapped stream around a binary stream returned from
-    :func:`get_binary_stream` but it also can take shortcuts for already
-    correctly configured streams.
-
-
-    :param name: the name of the stream to open.  Valid names are ``'stdin'``,
-                 ``'stdout'`` and ``'stderr'``
-    :param encoding: overrides the detected default encoding.
-    :param errors: overrides the default error mode.
-    :meta private:
-    """
-    opener = text_streams.get(name)
-    if opener is None:
-        raise TypeError(_("Unknown standard stream '{name}'").format(name=name))
-    return opener(encoding, errors)
 
 
 def open_file(
@@ -659,8 +628,6 @@ def __getattr__(name: str) -> object:
         "make_default_short_help",
         "PacifyFlushWrapper",
         "safecall",
-        "get_text_stream",
-        "get_binary_stream",
     }:
         warnings.warn(
             f"'click.utils.{name}' is deprecated and will be removed in Click 9.0.",
