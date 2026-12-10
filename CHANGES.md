@@ -26,7 +26,7 @@ Unreleased
 
 - Drop support for Python 3.10. {pr}`3920` {pr}`3921`
 
-- Remove deprecated classes and functions:
+- Remove deprecated classes and functions: {pr}`3929`
 
   - `BaseCommand`, deprecated in 8.2, is removed. Use {class}`Command`
     instead.
