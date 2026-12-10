@@ -41,7 +41,9 @@ And from the command line:
 
 .. click:run::
 
-    with isolated_filesystem():
+    import contextlib, tempfile
+
+    with tempfile.TemporaryDirectory() as d, contextlib.chdir(d):
         invoke(inout, args=['-', 'hello.txt'], input=['hello'],
                terminate_input=True)
         invoke(inout, args=['hello.txt', '-'])
@@ -73,7 +75,9 @@ And from the command line:
 
 .. click:run::
 
-    with isolated_filesystem():
+    import contextlib, tempfile
+
+    with tempfile.TemporaryDirectory() as d, contextlib.chdir(d):
         with open('hello.txt', 'w') as f:
             f.write('Hello World!\n')
         invoke(touch, args=['hello.txt'])

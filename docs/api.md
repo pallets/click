@@ -125,14 +125,6 @@ classes and functions.
 ```
 
 ```{eval-rst}
-.. autofunction:: get_binary_stream
-```
-
-```{eval-rst}
-.. autofunction:: get_text_stream
-```
-
-```{eval-rst}
 .. autofunction:: open_file
 ```
 
@@ -147,17 +139,7 @@ classes and functions.
 ## Commands
 
 ```{eval-rst}
-.. autoclass:: BaseCommand
-   :members:
-```
-
-```{eval-rst}
 .. autoclass:: Command
-   :members:
-```
-
-```{eval-rst}
-.. autoclass:: MultiCommand
    :members:
 ```
 

@@ -35,7 +35,7 @@ information. In this case the stream will also use `utf-16-le` as internal encod
 on that the underlying raw IO buffer is still bypassing the unicode APIs and byte output through an indirection is still
 possible.
 
-- This unicode support is limited to `click.echo`, `click.prompt` as well as `click.get_text_stream`.
+- This unicode support is limited to `click.echo` and `click.prompt`.
 - Depending on if unicode values or byte strings are passed the control flow goes completely different places internally
   which can have some odd artifacts if data partially ends up being buffered. Click attempts to protect against that by
   manually always flushing but if you are mixing and matching different string types to `stdout` or `stderr` you will

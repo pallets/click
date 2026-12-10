@@ -569,25 +569,8 @@ def test_file_stdin_attrs(runner):
     assert result.output == "<stdin>\nr"
 
 
-@pytest.mark.filterwarnings("ignore:'isolated_filesystem':DeprecationWarning")
-def test_isolated_runner(runner):
-    with runner.isolated_filesystem() as d:
-        assert os.path.exists(d)
-
-    assert not os.path.exists(d)
-
-
-@pytest.mark.filterwarnings("ignore:'isolated_filesystem':DeprecationWarning")
-def test_isolated_runner_custom_tempdir(runner, tmp_path):
-    with runner.isolated_filesystem(temp_dir=tmp_path) as d:
-        assert os.path.exists(d)
-
-    assert os.path.exists(d)
-    os.rmdir(d)
-
-
-def test_tempdir_replacement_pattern(runner, tmp_path):
-    """The replacement for ``isolated_filesystem()``: a temp dir and absolute paths.
+def test_tempdir_pattern(runner, tmp_path):
+    """Isolate the filesystem with a temp dir and absolute paths.
 
     Rather than changing the working directory, create a directory (here with
     pytest's ``tmp_path``; ``tempfile.TemporaryDirectory`` works the same) and
@@ -608,11 +591,10 @@ def test_tempdir_replacement_pattern(runner, tmp_path):
 
 
 def test_tempdir_isolation_is_thread_safe():
-    """The recommended replacement is thread-safe, unlike ``isolated_filesystem()``.
+    """Isolating the filesystem with a temp dir per thread is thread-safe.
 
     Each thread owns a ``tempfile.TemporaryDirectory`` and works through absolute paths,
-    so there is no ``os.chdir`` and no process-global CWD race (the reason
-    ``isolated_filesystem()`` is not thread-safe).
+    so there is no ``os.chdir`` and no process-global CWD race.
 
     ``invoke()`` is deliberately not called concurrently here: it redirects the
     process-global standard streams, so parallel invocations in one process

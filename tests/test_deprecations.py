@@ -11,22 +11,6 @@ import click.utils
 @pytest.mark.parametrize(
     ("module", "name", "target"),
     [
-        # Stream helpers, re-exported from both `click` and `click.utils`.
-        (click, "get_binary_stream", click.utils._get_binary_stream),
-        (click, "get_text_stream", click.utils._get_text_stream),
-        (click.utils, "get_binary_stream", click.utils._get_binary_stream),
-        (click.utils, "get_text_stream", click.utils._get_text_stream),
-        # Command-class aliases, re-exported from `click` and `click.core`.
-        (click, "BaseCommand", click.core._BaseCommand),
-        (click, "MultiCommand", click.core._MultiCommand),
-        (click.core, "BaseCommand", click.core._BaseCommand),
-        (click.core, "MultiCommand", click.core._MultiCommand),
-        # Deprecated `click.utils` utilities.
-        (click.utils, "LazyFile", click.utils._LazyFile),
-        (click.utils, "KeepOpenFile", click.utils._KeepOpenFile),
-        (click.utils, "make_default_short_help", click.utils._make_default_short_help),
-        (click.utils, "PacifyFlushWrapper", click.utils._PacifyFlushWrapper),
-        (click.utils, "safecall", click.utils._safecall),
         # Version metadata attribute.
         (click, "__version__", importlib.metadata.version("click")),
     ],
@@ -49,35 +33,11 @@ def test_unknown_attribute_raises(module):
         _ = module.no_such_attribute
 
 
-@pytest.mark.parametrize(
-    ("param", "expected"),
-    [
-        (click.Option(["-t", "--times"]), "--times"),
-        (click.Argument(["filename"]), "FILENAME"),
-    ],
-    ids=["option", "argument"],
-)
-def test_parameter_human_readable_name_deprecated(param, expected):
-    with pytest.warns(DeprecationWarning, match="human_readable_name"):
-        assert param.human_readable_name == expected
-
-    assert param.spec == expected
-
-
-@pytest.mark.parametrize("base", [click.Parameter, click.Option, click.Argument])
-def test_parameter_human_readable_name_override_deprecated(base):
-    """Click reads ``spec``, so an override of the old property has no effect."""
-    with pytest.warns(DeprecationWarning, match="Override 'spec' instead"):
-
-        class Custom(base):  # type: ignore[misc, valid-type]
-            @property
-            def human_readable_name(self) -> str:
-                return "custom"
-
-
 @pytest.mark.parametrize("base", [click.Parameter, click.Option, click.Argument])
 def test_parameter_subclass_without_override_is_silent(base):
-    """The warning names a subclass that overrides the property, and no other."""
+    """The warning names a subclass that overrides a deprecated method, and no
+    other.
+    """
     with warnings.catch_warnings(action="error", category=DeprecationWarning):
 
         class Custom(base):  # type: ignore[misc, valid-type]
@@ -133,12 +93,6 @@ def test_parameter_consume_value_override_still_called(runner):
         )
 
     assert result.return_value == "KIWI"
-
-
-def test_isolated_filesystem_deprecated(runner):
-    with pytest.warns(DeprecationWarning, match="isolated_filesystem"):
-        with runner.isolated_filesystem():
-            pass
 
 
 @pytest.mark.parametrize(

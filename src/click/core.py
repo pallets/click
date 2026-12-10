@@ -2091,21 +2091,6 @@ class Command:
         return self.main(*args, **kwargs)
 
 
-class _FakeSubclassCheck(type):
-    def __subclasscheck__(cls, subclass: type) -> bool:
-        return issubclass(subclass, cls.__bases__[0])
-
-    def __instancecheck__(cls, instance: t.Any) -> bool:
-        return isinstance(instance, cls.__bases__[0])
-
-
-class _BaseCommand(Command, metaclass=_FakeSubclassCheck):
-    """
-    .. deprecated:: 8.2
-        Will be removed in Click 9.0. Use ``Command`` instead.
-    """
-
-
 class Group(Command):
     """A group is a command that nests other commands (or more groups).
 
@@ -2556,13 +2541,6 @@ class Group(Command):
         return results
 
 
-class _MultiCommand(Group, metaclass=_FakeSubclassCheck):
-    """
-    .. deprecated:: 8.2
-        Will be removed in Click 9.0. Use ``Group`` instead.
-    """
-
-
 class CommandCollection(Group):
     """A :class:`Group` that looks up subcommands on other groups. If a command
     is not found on this group, each registered source is checked in order.
@@ -2785,17 +2763,6 @@ class Parameter(ABC):
     def __init_subclass__(cls, **kwargs: t.Any) -> None:
         super().__init_subclass__(**kwargs)
 
-        if "human_readable_name" in cls.__dict__:
-            import warnings
-
-            warnings.warn(
-                f"{cls.__name__} overrides 'human_readable_name'. Click no"
-                " longer reads that property. Override 'spec' instead. Click"
-                " will remove 'human_readable_name' in a future release.",
-                DeprecationWarning,
-                stacklevel=_outside_click_stacklevel(skip=("abc",)),
-            )
-
         if "consume_value" in cls.__dict__:
             import warnings
 
@@ -2981,26 +2948,6 @@ class Parameter(ABC):
             return self.name
 
         return max(self.opts, key=lambda opt: len(_split_opt(opt)[0]))
-
-    @property
-    def human_readable_name(self) -> str:
-        """Returns how the user spells this parameter on the command line.
-
-        .. deprecated:: 8.6.0
-            Will be removed in Click 9.0. Use :attr:`spec` instead. For an
-            option this returned the internal :attr:`name`, so the value
-            changes from ``times`` to ``--times``. Click no longer reads this
-            property, so an override in a subclass has no effect.
-        """
-        import warnings
-
-        warnings.warn(
-            "'human_readable_name' is deprecated and will be removed in Click"
-            " 9.0. Use 'spec' instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.spec
 
     def get_help_spec(self, ctx: Context) -> str:
         """Returns the left column of this parameter's help record.
@@ -4412,27 +4359,3 @@ class Argument(Parameter):
         if ctx is not None:
             return f"'{self.get_help_spec(ctx)}'"
         return f"'{self.spec}'"
-
-
-def __getattr__(name: str) -> object:
-    import warnings
-
-    if name == "BaseCommand":
-        warnings.warn(
-            "'BaseCommand' is deprecated and will be removed in Click 9.0. Use"
-            " 'Command' instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return _BaseCommand
-
-    if name == "MultiCommand":
-        warnings.warn(
-            "'MultiCommand' is deprecated and will be removed in Click 9.0. Use"
-            " 'Group' instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return _MultiCommand
-
-    raise AttributeError(name)
