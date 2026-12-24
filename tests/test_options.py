@@ -1687,7 +1687,7 @@ def test_option_prompt_still_guards_against_a_nameless_option():
 
 
 def test_option_name_check_applies_when_not_exposed():
-    """An unexposed option is named ``""``, and says Click 9.0 will refuse it."""
+    """An unexposed option is named ``""``, and says a future release will refuse it."""
     with pytest.warns(DeprecationWarning, match="not a valid Python identifier"):
         assert click.Option(["--0foo"], expose_value=False).name == ""
 

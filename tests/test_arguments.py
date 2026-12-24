@@ -197,7 +197,7 @@ def test_argument_requires_its_one_declaration():
 
 
 def test_argument_name_check_applies_when_not_exposed():
-    """An unexposed argument keeps the name, and says Click 9.0 will refuse it."""
+    """An unexposed argument keeps the name, and says a future release refuses it."""
     with pytest.warns(DeprecationWarning, match="not a valid Python identifier"):
         assert click.Argument(["0foo"], expose_value=False).name == "0foo"
 
@@ -241,7 +241,7 @@ def test_parameter_name_transform(cls, form, decl, expect):
 
 @pytest.mark.parametrize(("decl", "expect"), UNICODE_CASE_DECLS)
 def test_option_explicit_name_keeps_its_case(decl, expect):
-    """An explicit name is kept as spelled, where Click 9.0 transforms it."""
+    """An explicit name is kept as spelled, which a future release will lower case."""
     if not decl.isidentifier():
         assert click.Option(["--x", decl]).name == "x"
         return
@@ -274,7 +274,7 @@ def test_option_explicit_name_keeps_its_case(decl, expect):
     ],
 )
 def test_parameter_name_not_an_identifier_is_deprecated(cls, form, decl):
-    """Click 9.0 refuses every one of these; 8.6 keeps them and says so.
+    """A future release will refuse every one of these; 9.0 keeps them and says so.
 
     An exposed option is the exception, since it already refuses them.
     """

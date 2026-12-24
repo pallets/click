@@ -113,7 +113,7 @@ def _outside_click_stacklevel(skip: cabc.Container[str] = ()) -> int:
         between ``__init_subclass__`` and the ``class`` statement that the
         warning must point at.
 
-    .. versionadded:: 8.6.0
+    .. versionadded:: 9.0.0
     """
     frame: FrameType | None = sys._getframe(1)
     level = 1
@@ -2917,7 +2917,7 @@ class Parameter(ABC):
     ) -> tuple[str, list[str], list[str]]: ...
 
     def _check_name_is_usable(self, name: str, decls: cabc.Sequence[str]) -> None:
-        """Warn about a name Click 9.0 will refuse.
+        """Warn about a name a future Click release will refuse.
 
         A name is refused for one of two reasons, and never for both: it is not
         an identifier (``0-file``), or it is a keyword (``from``).
@@ -2932,7 +2932,7 @@ class Parameter(ABC):
         :mod:`warnings` is on the allow-list ``tests/test_imports.py`` holds
         Click's import footprint to.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         import keyword
 
@@ -2962,7 +2962,7 @@ class Parameter(ABC):
         from that same declaration, unless the developer passed an explicit
         name. A parameter without declarations returns its :attr:`name`.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         if not self.opts:
             return self.name
@@ -3000,7 +3000,7 @@ class Parameter(ABC):
         Unlike ``get_help_record()``, the spec is produced even when the
         parameter is left out of the help page, like a hidden option.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         return self.spec
 
@@ -3864,9 +3864,9 @@ class Option(Parameter):
         return result
 
     def _check_name_is_normalized(self, name: str, decls: cabc.Sequence[str]) -> None:
-        """Warn about an explicit name Click 9.0 will spell differently.
+        """Warn about an explicit name a future Click release will spell differently.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         normalized = name.lower()
 
@@ -4325,7 +4325,7 @@ class Argument(Parameter):
         :attr:`metavar` if one was given, and the uppercased :attr:`name`
         otherwise.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         if self.metavar is not None:
             return self.metavar
@@ -4378,7 +4378,7 @@ class Argument(Parameter):
         """Returns the left column of the argument's help record: its metavar,
         like ``FILENAME`` or ``[FILENAME]``.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         return self.make_metavar(ctx)
 
