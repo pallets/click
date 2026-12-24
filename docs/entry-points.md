@@ -59,7 +59,7 @@ dependencies = [
 hello = "hello.hello:cli"
 
 [build-system]
-requires = ["flit_core<4"]
+requires = ["flit_core<5"]
 build-backend = "flit_core.buildapi"
 ```
 
