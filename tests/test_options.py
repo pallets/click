@@ -1131,13 +1131,26 @@ def test_custom_validation(runner):
 @pytest.mark.parametrize(
     ("args", "expect"),
     [
-        (["--num", "-1"], "-1 None ()"),
-        (["--num=-1"], "-1 None ()"),
-        (["-n", "-1"], "-1 None ()"),
-        (["-n-1"], "-1 None ()"),
-        (["-vn", "-1"], "-1 None ()"),
-        (["--pair", "-1", "-2"], "None (-1, -2) ()"),
-        (["-m", "-1", "-m", "-2"], "None None (-1, -2)"),
+        (["--num", "-1"], "-1 None () None"),
+        (["--num=-1"], "-1 None () None"),
+        (["-n", "-1"], "-1 None () None"),
+        (["-n-1"], "-1 None () None"),
+        (["-vn", "-1"], "-1 None () None"),
+        (["--pair", "-1", "-2"], "None (-1, -2) () None"),
+        (["-m", "-1", "-m", "-2"], "None None (-1, -2) None"),
+        # An option with an optional value.
+        (["--level"], "None None () 1"),
+        (["--level=-2"], "None None () -2"),
+        (["-l-2"], "None None () -2"),
+        pytest.param(
+            ["--level", "-2"],
+            "None None () -2",
+            marks=pytest.mark.xfail(
+                raises=AssertionError,
+                reason="A separate value that starts with a dash is read as an option.",
+                strict=True,
+            ),
+        ),
     ],
 )
 def test_negative_int_option_value(runner, args, expect):
@@ -1145,9 +1158,10 @@ def test_negative_int_option_value(runner, args, expect):
     @click.option("-n", "--num", type=int)
     @click.option("--pair", type=int, nargs=2)
     @click.option("-m", "--many", type=int, multiple=True)
+    @click.option("-l", "--level", type=int, is_flag=False, flag_value=1)
     @click.option("-v", is_flag=True)
-    def cli(num, pair, many, v):
-        click.echo(f"{num} {pair} {many}")
+    def cli(num, pair, many, level, v):
+        click.echo(f"{num} {pair} {many} {level}")
 
     result = runner.invoke(cli, args)
     assert not result.exception
