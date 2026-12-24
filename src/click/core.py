@@ -1709,9 +1709,13 @@ class Command:
                 assert looking_opt is not None
                 tokens.append(token)
 
-                if (looking_opt.nargs == 1 and looks_like_opt(token)) or len(
-                    tokens
-                ) < looking_opt.nargs:
+                # A token that is not a string, like an int passed by a test, is
+                # a value.
+                if (
+                    looking_opt.nargs == 1
+                    and isinstance(token, str)
+                    and looks_like_opt(token)
+                ) or len(tokens) < looking_opt.nargs:
                     # Next token is an opt, or there aren't enough tokens left.
                     # Mark the current opt as needing a value, handled during
                     # processing.

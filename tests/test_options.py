@@ -1168,6 +1168,19 @@ def test_negative_int_option_value(runner, args, expect):
     assert result.output == f"{expect}\n"
 
 
+def test_optional_value_accepts_a_non_string_token(runner):
+    """A token that is not a string is the value, not an option."""
+
+    @click.command()
+    @click.option("--level", type=int, is_flag=False, flag_value=1)
+    def cli(level):
+        click.echo(level)
+
+    result = runner.invoke(cli, ["--level", 3])
+    assert not result.exception
+    assert result.output == "3\n"
+
+
 def test_callback_validates_prompt(runner, monkeypatch):
     def validate(ctx, param, value):
         if value < 0:
