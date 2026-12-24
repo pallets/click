@@ -112,7 +112,7 @@ def test_argument_normalizes_an_identifier_decl():
     """An argument transforms its declaration; an option keeps an explicit name."""
     assert click.Argument(["Foo_Bar"]).name == "foo_bar"
 
-    with pytest.warns(DeprecationWarning, match="lower cases an explicit name"):
+    with pytest.warns(DeprecationWarning, match="lower case an explicit name"):
         assert click.Option(["--x", "Foo_Bar"]).name == "Foo_Bar"
 
 
@@ -246,7 +246,7 @@ def test_option_explicit_name_keeps_its_case(decl, expect):
         assert click.Option(["--x", decl]).name == "x"
         return
 
-    with pytest.warns(DeprecationWarning, match="lower cases an explicit name"):
+    with pytest.warns(DeprecationWarning, match="lower case an explicit name"):
         assert click.Option(["--x", decl]).name == decl
 
     assert decl.lower() == expect

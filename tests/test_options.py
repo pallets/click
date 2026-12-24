@@ -964,7 +964,7 @@ def test_auto_envvar_prefix_is_upper_cased(runner):
 
 def test_auto_envvar_flattens_name_case(runner):
     """Two names differing only by case share one auto envvar."""
-    with pytest.warns(DeprecationWarning, match="lower cases an explicit name"):
+    with pytest.warns(DeprecationWarning, match="lower case an explicit name"):
 
         @click.command()
         @click.option("--foo-bar")
