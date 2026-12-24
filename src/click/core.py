@@ -1787,6 +1787,15 @@ class Command:
 
         :raise BadArgumentUsage: An argument has some but not all of its values.
         """
+
+        def partial_value(arg: Argument, given: int) -> BadArgumentUsage:
+            message = ngettext(
+                "Argument {name!r} requires {nargs} values but 1 was given.",
+                "Argument {name!r} requires {nargs} values but {len} were given.",
+                given,
+            ).format(name=arg.make_metavar(ctx), nargs=arg.nargs, len=given)
+            return BadArgumentUsage(message, ctx=ctx)
+
         # Treat args as a stack, with the first at the top.
         arg_params.reverse()
 
@@ -1809,17 +1818,18 @@ class Command:
                 if buffer:
                     values[arg.name].append(tuple(buffer))
 
-                # Apply a proper fix once decide what to do for optional
-                # arguments after a variadic. Compatibility with the old
-                # parser: when optional arguments are after a variadic,
-                # are filled from the right, so with too few tokens
-                # the leftmost ones are the ones left missing. It
-                # does not take into account whether the argument is
-                # optional or required.
+                # Fill the arguments after a variadic from the right, like the
+                # parser of Click 8: with too few tokens, the leftmost ones get
+                # no value, whether they are optional or required. An argument
+                # that would get only some of its values is an error. Whether an
+                # optional argument should be the one left missing is undecided.
                 while arg_params and need_n > len(rest):
                     skipped = arg_params.pop()
                     param_order.append(skipped)
                     need_n -= skipped.nargs
+
+                    if need_n < len(rest):
+                        raise partial_value(skipped, len(rest) - need_n)
             elif arg.nargs == 1:
                 if rest:
                     values[arg.name].append(rest.pop(0))
@@ -1832,12 +1842,7 @@ class Command:
                 # completion still sees the argument as incomplete.
                 rest.clear()
             elif rest:
-                message = ngettext(
-                    "Argument {name!r} requires {nargs} values but 1 was given.",
-                    "Argument {name!r} requires {nargs} values but {len} were given.",
-                    len(rest),
-                ).format(name=arg.make_metavar(ctx), nargs=arg.nargs, len=len(rest))
-                raise BadArgumentUsage(message, ctx=ctx)
+                raise partial_value(arg, len(rest))
 
     def invoke(self, ctx: Context) -> t.Any:
         """Given a context, this invokes the attached callback (if it exists)

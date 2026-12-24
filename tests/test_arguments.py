@@ -1032,6 +1032,74 @@ def test_variadic_then_optional_and_required(runner, params, args, expect):
 
 
 @pytest.mark.parametrize(
+    ("params", "args", "expect"),
+    [
+        # Usage: cli [CITIES]... POINT...
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["point"], nargs=2),
+            ],
+            ["paris"],
+            "Argument 'POINT...' requires 2 values but 1 was given.",
+            id="required-pair",
+        ),
+        # Usage: cli [CITIES]... [DAY] [POINT]...
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["day"], required=False),
+                click.Argument(["point"], nargs=2, required=False),
+            ],
+            ["paris"],
+            "Argument '[POINT]...' requires 2 values but 1 was given.",
+            id="optional-then-pair",
+        ),
+        # Usage: cli [CITIES]... [POINT]... [DAY]
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["point"], nargs=2, required=False),
+                click.Argument(["day"], required=False),
+            ],
+            ["paris", "monday"],
+            "Argument '[POINT]...' requires 2 values but 1 was given.",
+            id="pair-then-optional",
+        ),
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["point"], nargs=2, required=False),
+                click.Argument(["day"], required=False),
+            ],
+            ["monday"],
+            {"cities": (), "point": None, "day": "monday"},
+            id="pair-left-missing",
+        ),
+    ],
+)
+@pytest.mark.parametrize("allow_extra_args", [False, True])
+def test_variadic_then_pair(runner, params, args, expect, allow_extra_args):
+    """The arguments after a variadic fill from the right, and one that gets only
+    some of its values is an error, not a missing or an extra argument.
+    """
+    cli = click.Command(
+        "cli",
+        params=params,
+        callback=lambda **kw: kw,
+        context_settings={"allow_extra_args": allow_extra_args},
+    )
+
+    if isinstance(expect, str):
+        result = runner.invoke(cli, args)
+        assert result.exit_code == 2
+        assert expect in result.output
+    else:
+        result = runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
+        assert result.return_value == expect
+
+
+@pytest.mark.parametrize(
     "params",
     [
         pytest.param(
