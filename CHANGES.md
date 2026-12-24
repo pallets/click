@@ -26,6 +26,8 @@ Unreleased
 
 - Drop support for Python 3.10. {pr}`3920` {pr}`3921`
 
+- Allow `flit_core` 4 as build backend. {pr}`3936`
+
 - Remove deprecated classes and functions: {pr}`3929`
 
   - `BaseCommand`, deprecated in 8.2, is removed. Use {class}`Command`
