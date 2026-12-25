@@ -32,7 +32,7 @@ For each removal, provide a brief explanation, and direct users to new function 
 ### Removals with no prior deprecation
 
 The changes were not able to be deprecated prior to removal. Explain clearly why then were not able to be deprecated first.
-- TBD
+- The private helpers behind `get_binary_stream` and `get_text_stream` are removed: `click.utils._get_binary_stream`, and `binary_streams`, `text_streams` and `get_binary_stderr` from `click._compat`. They were private, so they were not deprecated first. Use `sys.stdin.buffer`, `sys.stdout.buffer` and `sys.stderr.buffer` for binary streams, and `sys.stdin`, `sys.stdout` and `sys.stderr` for text.
 
 ### Changes
 

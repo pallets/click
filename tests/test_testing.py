@@ -10,14 +10,13 @@ import pytest
 import click
 from click.exceptions import ClickException
 from click.testing import CliRunner
-from click.utils import _get_binary_stream
 
 
 def test_runner():
     @click.command()
     def test():
-        i = _get_binary_stream("stdin")
-        o = _get_binary_stream("stdout")
+        i = sys.stdin.buffer
+        o = sys.stdout.buffer
         while True:
             chunk = i.read(4096)
             if not chunk:
@@ -34,8 +33,8 @@ def test_runner():
 def test_echo_stdin_stream():
     @click.command()
     def test():
-        i = _get_binary_stream("stdin")
-        o = _get_binary_stream("stdout")
+        i = sys.stdin.buffer
+        o = sys.stdout.buffer
         while True:
             chunk = i.read(4096)
             if not chunk:
@@ -106,7 +105,7 @@ def test_echo_stdin_control_bytes(data, echo, read):
 
     @click.command()
     def test():
-        click.echo(repr(_get_binary_stream("stdin").read()))
+        click.echo(repr(sys.stdin.buffer.read()))
 
     result = CliRunner(echo_stdin=True).invoke(test, input=data)
     assert not result.exception
@@ -117,8 +116,8 @@ def test_echo_stdin_control_bytes(data, echo, read):
     "read_lines",
     [
         pytest.param(lambda: list(sys.stdin), id="text"),
-        pytest.param(lambda: list(_get_binary_stream("stdin")), id="binary"),
-        pytest.param(lambda: _get_binary_stream("stdin").readlines(), id="readlines"),
+        pytest.param(lambda: list(sys.stdin.buffer), id="binary"),
+        pytest.param(lambda: sys.stdin.buffer.readlines(), id="readlines"),
     ],
 )
 def test_echo_stdin_control_byte_is_not_a_line(read_lines):
@@ -136,8 +135,8 @@ def test_echo_stdin_control_byte_is_not_a_line(read_lines):
 def test_runner_with_stream():
     @click.command()
     def test():
-        i = _get_binary_stream("stdin")
-        o = _get_binary_stream("stdout")
+        i = sys.stdin.buffer
+        o = sys.stdout.buffer
         while True:
             chunk = i.read(4096)
             if not chunk:
