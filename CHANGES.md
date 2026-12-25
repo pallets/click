@@ -48,6 +48,10 @@ Unreleased
     {class}`tempfile.TemporaryDirectory` or pytest's `tmp_path` fixture with
     absolute paths instead.
 
+- Remove the private helpers behind `get_binary_stream` and `get_text_stream`:
+  `click.utils._get_binary_stream`, and `binary_streams`, `text_streams` and
+  `get_binary_stderr` from `click._compat`. {pr}`3941`
+
 - A parameter name that is not a valid Python identifier, or that is a Python
   keyword, is deprecated and will raise `TypeError` in a future Click release. {pr}`3866`
 - An {class}`Option` name written as a Python identifier is deprecated when it
