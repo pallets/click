@@ -50,7 +50,7 @@ def _symlinks_supported():
 @pytest.mark.skipif(
     not _symlinks_supported(), reason="The current OS or FS doesn't support symlinks."
 )
-def test_path_resolve_symlink(tmp_path, runner):
+def test_path_resolve_symlink(tmp_path):
     test_file = tmp_path / "file"
     test_file_str = os.fspath(test_file)
     test_file.write_text("")

@@ -125,13 +125,13 @@ def test_progressbar_lands_on_final_position(monkeypatch, update_min_steps, driv
 
 
 @pytest.mark.parametrize("avg, expected", [([], 0.0), ([1, 4], 2.5)])
-def test_progressbar_time_per_iteration(runner, avg, expected):
+def test_progressbar_time_per_iteration(avg, expected):
     with _create_progress(2, avg=avg) as progress:
         assert progress.time_per_iteration == expected
 
 
 @pytest.mark.parametrize("finished, expected", [(False, 5), (True, 0)])
-def test_progressbar_eta(runner, finished, expected):
+def test_progressbar_eta(finished, expected):
     with _create_progress(2, finished=finished, avg=[1, 4]) as progress:
         assert progress.eta == expected
 
@@ -148,13 +148,13 @@ def test_progressbar_eta(runner, finished, expected):
         (None, ""),
     ],
 )
-def test_progressbar_format_eta(runner, eta, expected):
+def test_progressbar_format_eta(eta, expected):
     with _create_progress(1, eta_known=eta is not None, avg=[eta]) as progress:
         assert progress.format_eta() == expected
 
 
 @pytest.mark.parametrize("pos, length", [(0, 5), (-1, 1), (5, 5), (6, 5), (4, 0)])
-def test_progressbar_format_pos(runner, pos, length):
+def test_progressbar_format_pos(pos, length):
     with _create_progress(length, pos=pos) as progress:
         result = progress.format_pos()
         assert result == f"{pos}/{length}"
@@ -167,7 +167,7 @@ def test_progressbar_format_pos(runner, pos, length):
         (0, True, 8, 0, "########"),
     ],
 )
-def test_progressbar_format_bar(runner, length, finished, pos, avg, expected):
+def test_progressbar_format_bar(length, finished, pos, avg, expected):
     with _create_progress(
         length, width=8, pos=pos, finished=finished, avg=[avg]
     ) as progress:
@@ -185,7 +185,7 @@ def test_progressbar_format_bar(runner, length, finished, pos, avg, expected):
     ],
 )
 def test_progressbar_format_progress_line(
-    runner, length, show_percent, show_pos, pos, expected
+    length, show_percent, show_pos, pos, expected
 ):
     with _create_progress(
         length,
@@ -198,7 +198,7 @@ def test_progressbar_format_progress_line(
 
 
 @pytest.mark.parametrize("test_item", ["test", None])
-def test_progressbar_format_progress_line_with_show_func(runner, test_item):
+def test_progressbar_format_progress_line_with_show_func(test_item):
     def item_show_func(item):
         return item
 
@@ -211,12 +211,12 @@ def test_progressbar_format_progress_line_with_show_func(runner, test_item):
             assert progress.format_progress_line().endswith(progress.format_pct())
 
 
-def test_progressbar_init_exceptions(runner):
+def test_progressbar_init_exceptions():
     with pytest.raises(TypeError, match="iterable or length is required"):
         click.progressbar()
 
 
-def test_progressbar_iter_outside_with_exceptions(runner):
+def test_progressbar_iter_outside_with_exceptions():
     progress = click.progressbar(length=2)
 
     with pytest.raises(RuntimeError, match="with block"):
@@ -238,7 +238,7 @@ def test_progressbar_is_iterator(runner, monkeypatch):
     assert result.exception is None
 
 
-def test_progressbar_yields_all_items(runner):
+def test_progressbar_yields_all_items():
     with click.progressbar(range(3)) as progress:
         assert len(list(progress)) == 3
 
@@ -302,7 +302,7 @@ def test_progressbar_update_with_item_show_func(runner, monkeypatch):
     assert "Custom 4" in lines[2]
 
 
-def test_progress_bar_update_min_steps(runner):
+def test_progress_bar_update_min_steps():
     bar = _create_progress(update_min_steps=5)
     bar.update(3)
     assert bar._completed_intervals == 3

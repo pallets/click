@@ -7,13 +7,13 @@ from click._compat import WIN
 
 
 @pytest.mark.skipif(WIN, reason="No sed on Windows.")
-def test_fast_edit(runner):
+def test_fast_edit():
     result = click.edit("a\nb", editor="sed -i~ 's/$/Test/'")
     assert result == "aTest\nbTest\n"
 
 
 @pytest.mark.skipif(WIN, reason="No sed on Windows.")
-def test_edit(runner):
+def test_edit():
     with tempfile.NamedTemporaryFile(mode="w") as named_tempfile:
         named_tempfile.write("a\nb\n")
         named_tempfile.flush()
@@ -35,7 +35,7 @@ def test_edit(runner):
 
 @pytest.mark.skipif(WIN, reason="No sed on Windows.")
 @pytest.mark.parametrize("use_iterable", [False, True], ids=["single", "iterable"])
-def test_edit_pathlib(runner, tmp_path, use_iterable):
+def test_edit_pathlib(tmp_path, use_iterable):
     """``filename`` accepts ``os.PathLike`` values."""
     file_path = tmp_path / "file.txt"
     file_path.write_text("a\nb\n", encoding="UTF-8")
