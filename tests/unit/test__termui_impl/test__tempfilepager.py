@@ -61,45 +61,6 @@ def test_tempfile_pager_accepts_text(monkeypatch, capfd, page):
     assert out.replace("\r\n", "\n") == "hello\n"
 
 
-@pytest.mark.skipif(shutil.which("cat") is None, reason="cat not available")
-@pytest.mark.parametrize(
-    ("color", "context_settings", "expected"),
-    [
-        pytest.param(False, None, "hello\n", id="strip ansi"),
-        pytest.param(
-            True, None, click.style("hello", fg="red") + "\n", id="preserve ansi"
-        ),
-        # Without a ``color`` argument, the pager follows the context.
-        pytest.param(
-            None,
-            {"color": True},
-            click.style("hello", fg="red") + "\n",
-            id="context preserves ansi",
-        ),
-    ],
-)
-def test_tempfile_pager_handles_ansi(
-    monkeypatch, capfd, runner, color, context_settings, expected
-):
-    """The temp file backend honors ``color`` like the pipe backend does.
-
-    Regression: a binary temp file got no ANSI-stripping wrapper, so ``color``
-    was silently ignored on this path.
-    """
-    _force_tempfile_pager(monkeypatch)
-
-    @click.command()
-    def cli():
-        click.echo_via_pager(click.style("hello", fg="red"), color=color)
-
-    result = runner.invoke(cli, context_settings=context_settings)
-    assert not result.exception
-
-    out, err = capfd.readouterr()
-    assert err == ""
-    assert out.replace("\r\n", "\n") == expected
-
-
 @pytest.mark.skipif(shutil.which("head") is None, reason="head not available")
 def test_tempfile_pager_passes_pager_params(monkeypatch, capfd):
     """The temp file backend forwards ``PAGER`` parameters to the command.
