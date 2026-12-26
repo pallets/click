@@ -12,12 +12,14 @@ The closed-file ``ValueError`` shows only when pytest displays live logs
 
 The tests are organized by category:
 
-1. Stream ownership: ``_NamedTextIOWrapper`` must not close buffers it wraps
-2. ``StreamMixer`` lifecycle: buffers survive wrapper garbage collection
-3. Logging interaction: ``CliRunner`` works with active logging handlers
-4. Multi-threaded safety: concurrent threads don't cause I/O-on-closed-file
-5. Sequential invocations: multiple ``invoke()`` calls don't corrupt state
-6. Stress tests (marked ``stress``): high-iteration reproducers for races
+1. Captured output: stream values stay readable after ``invoke()``
+2. Logging interaction: ``CliRunner`` works with active logging handlers
+3. Multi-threaded safety: concurrent threads don't cause I/O-on-closed-file
+4. Sequential invocations: multiple ``invoke()`` calls don't corrupt state
+5. Stress tests (marked ``stress``): high-iteration reproducers for races
+
+Unit tests for ``_NamedTextIOWrapper``, ``StreamMixer`` and ``BytesIOCopy`` are in
+``tests/unit/test_testing/``.
 
 How to run locally
 ------------------
@@ -44,7 +46,6 @@ Everything:
 from __future__ import annotations
 
 import gc
-import io
 import logging
 import sys
 import threading
@@ -53,90 +54,11 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 import click
-from click.testing import _NamedTextIOWrapper
-from click.testing import BytesIOCopy
 from click.testing import CliRunner
-from click.testing import StreamMixer
 
 # ---------------------------------------------------------------------------
-# Category 1: Stream ownership - ``_NamedTextIOWrapper`` must not close buffers
+# Category 1: Captured output stays readable after ``invoke()``
 # ---------------------------------------------------------------------------
-
-
-def test_wrapper_close_does_not_close_underlying_buffer():
-    """Calling ``close()`` on the wrapper must leave the buffer open."""
-    buf = io.BytesIO()
-    wrapper = _NamedTextIOWrapper(buf, encoding="utf-8", name="t", mode="w")
-    wrapper.write("hello")
-    wrapper.flush()
-    wrapper.close()
-    assert not buf.closed
-    assert buf.getvalue() == b"hello"
-
-
-def test_wrapper_del_does_not_close_underlying_buffer():
-    """Garbage-collecting the wrapper must leave the buffer open."""
-    buf = io.BytesIO()
-    wrapper = _NamedTextIOWrapper(buf, encoding="utf-8", name="t", mode="w")
-    wrapper.write("world")
-    wrapper.flush()
-    del wrapper
-    gc.collect()
-    assert not buf.closed
-    assert buf.getvalue() == b"world"
-
-
-def test_multiple_wrappers_same_buffer():
-    """Multiple wrappers on the same buffer can be closed independently."""
-    buf = io.BytesIO()
-    w1 = _NamedTextIOWrapper(buf, encoding="utf-8", name="a", mode="w")
-    w2 = _NamedTextIOWrapper(buf, encoding="utf-8", name="b", mode="w")
-    w1.write("one")
-    w1.flush()
-    w1.close()
-    # buf survives, second wrapper can still write
-    w2.write("two")
-    w2.flush()
-    w2.close()
-    assert not buf.closed
-    assert buf.getvalue() == b"onetwo"
-
-
-def test_wrapper_preserves_name_and_mode():
-    buf = io.BytesIO()
-    wrapper = _NamedTextIOWrapper(buf, encoding="utf-8", name="<stdout>", mode="w")
-    assert wrapper.name == "<stdout>"
-    assert wrapper.mode == "w"
-
-
-# ---------------------------------------------------------------------------
-# Category 2: ``StreamMixer`` lifecycle
-# ---------------------------------------------------------------------------
-
-
-def test_mixer_buffers_survive_wrapper_gc():
-    """After wrappers are garbage-collected, mixer buffers remain open."""
-    mixer = StreamMixer()
-    out_w = _NamedTextIOWrapper(
-        mixer.stdout, encoding="utf-8", name="<stdout>", mode="w"
-    )
-    err_w = _NamedTextIOWrapper(
-        mixer.stderr, encoding="utf-8", name="<stderr>", mode="w"
-    )
-    out_w.write("out")
-    out_w.flush()
-    err_w.write("err")
-    err_w.flush()
-
-    del out_w, err_w
-    gc.collect()
-
-    assert not mixer.stdout.closed
-    assert not mixer.stderr.closed
-    assert not mixer.output.closed
-    assert mixer.stdout.getvalue() == b"out"
-    assert mixer.stderr.getvalue() == b"err"
-    assert mixer.output.getvalue() == b"outerr"
 
 
 def test_getvalue_after_isolation_exit():
@@ -156,37 +78,8 @@ def test_getvalue_after_isolation_exit():
     assert "stderr-msg" in result.output
 
 
-def test_no_streammixer_del():
-    """``StreamMixer`` should not have a ``__del__`` method.
-
-    A ``__del__`` used to close buffers that logging still referenced.
-    """
-    has_del = hasattr(StreamMixer, "__del__")
-    if has_del:
-        assert StreamMixer.__del__ is object.__del__  # type: ignore[attr-defined]
-
-
-def test_bytesiocopy_writes_to_both():
-    """``BytesIOCopy`` writes to itself and to ``copy_to``."""
-    target = io.BytesIO()
-    copier = BytesIOCopy(copy_to=target)
-    copier.write(b"data")
-    copier.flush()
-    assert copier.getvalue() == b"data"
-    assert target.getvalue() == b"data"
-
-
-def test_bytesiocopy_flush_propagates():
-    """``BytesIOCopy.flush()`` also flushes ``copy_to``."""
-    target = io.BytesIO()
-    copier = BytesIOCopy(copy_to=target)
-    copier.write(b"abc")
-    copier.flush()
-    assert target.getvalue() == b"abc"
-
-
 # ---------------------------------------------------------------------------
-# Category 3: Logging interaction
+# Category 2: Logging interaction
 # ---------------------------------------------------------------------------
 
 
@@ -293,7 +186,7 @@ def test_logging_with_cli_log_level():
 
 
 # ---------------------------------------------------------------------------
-# Category 4: Multi-threaded safety
+# Category 3: Multi-threaded safety
 # ---------------------------------------------------------------------------
 
 
@@ -375,7 +268,7 @@ def test_sequential_threaded_invokes():
 
 
 # ---------------------------------------------------------------------------
-# Category 5: Sequential invocations and state isolation
+# Category 4: Sequential invocations and state isolation
 # ---------------------------------------------------------------------------
 
 
@@ -489,7 +382,7 @@ def test_sys_streams_restored_after_exception():
 
 
 # ---------------------------------------------------------------------------
-# Category 6: Stress tests - high-iteration reproducers for race conditions
+# Category 5: Stress tests - high-iteration reproducers for race conditions
 #
 # These are marked with ``pytest.mark.stress`` so they can be included or
 # excluded independently. The ``tox -e stress`` env collects every

@@ -10,10 +10,6 @@ from click.core import Argument
 from click.core import Command
 from click.core import Group
 from click.core import Option
-from click.shell_completion import add_completion_class
-from click.shell_completion import CompletionItem
-from click.shell_completion import FishComplete
-from click.shell_completion import PowerShellComplete
 from click.shell_completion import shell_complete
 from click.shell_completion import ShellComplete
 from click.types import Choice
@@ -357,12 +353,6 @@ def test_add_different_name():
     assert "original" not in words
 
 
-def test_completion_item_data():
-    c = CompletionItem("test", a=1)
-    assert c.a == 1
-    assert c.b is None
-
-
 @pytest.fixture()
 def _patch_for_completion(monkeypatch):
     monkeypatch.setattr(
@@ -527,76 +517,6 @@ def test_choice_case_sensitive(value, expect):
     assert completions == expect
 
 
-@pytest.fixture()
-def _restore_available_shells(tmpdir):
-    prev_available_shells = click.shell_completion._available_shells.copy()
-    click.shell_completion._available_shells.clear()
-    yield
-    click.shell_completion._available_shells.clear()
-    click.shell_completion._available_shells.update(prev_available_shells)
-
-
-@pytest.mark.usefixtures("_restore_available_shells")
-def test_add_completion_class():
-    # At first, "mysh" is not in available shells
-    assert "mysh" not in click.shell_completion._available_shells
-
-    class MyshComplete(ShellComplete):
-        name = "mysh"
-        source_template = "dummy source"
-
-    # "mysh" still not in available shells because it is not registered
-    assert "mysh" not in click.shell_completion._available_shells
-
-    # Adding a completion class should return that class
-    assert add_completion_class(MyshComplete) is MyshComplete
-
-    # Now, "mysh" is finally in available shells
-    assert "mysh" in click.shell_completion._available_shells
-    assert click.shell_completion._available_shells["mysh"] is MyshComplete
-
-
-@pytest.mark.usefixtures("_restore_available_shells")
-def test_add_completion_class_with_name():
-    # At first, "mysh" is not in available shells
-    assert "mysh" not in click.shell_completion._available_shells
-    assert "not_mysh" not in click.shell_completion._available_shells
-
-    class MyshComplete(ShellComplete):
-        name = "not_mysh"
-        source_template = "dummy source"
-
-    # "mysh" and "not_mysh" are still not in available shells because
-    # it is not registered yet
-    assert "mysh" not in click.shell_completion._available_shells
-    assert "not_mysh" not in click.shell_completion._available_shells
-
-    # Adding a completion class should return that class.
-    # Because we are using the "name" parameter, the name isn't taken
-    # from the class.
-    assert add_completion_class(MyshComplete, name="mysh") is MyshComplete
-
-    # Now, "mysh" is finally in available shells
-    assert "mysh" in click.shell_completion._available_shells
-    assert "not_mysh" not in click.shell_completion._available_shells
-    assert click.shell_completion._available_shells["mysh"] is MyshComplete
-
-
-@pytest.mark.usefixtures("_restore_available_shells")
-def test_add_completion_class_decorator():
-    # At first, "mysh" is not in available shells
-    assert "mysh" not in click.shell_completion._available_shells
-
-    @add_completion_class
-    class MyshComplete(ShellComplete):
-        name = "mysh"
-        source_template = "dummy source"
-
-    # Using `add_completion_class` as a decorator adds the new shell immediately
-    assert "mysh" in click.shell_completion._available_shells
-    assert click.shell_completion._available_shells["mysh"] is MyshComplete
-
-
 # Don't make the ResourceWarning give an error
 @pytest.mark.filterwarnings("default::ResourceWarning")
 def test_files_closed(tmp_path) -> None:
@@ -618,24 +538,3 @@ def test_files_closed(tmp_path) -> None:
         assert not current_warnings, "There should be no warnings to start"
         _get_completions(cli, args=[], incomplete="")
         assert not current_warnings, "There should be no warnings after either"
-
-
-def test_fish_format_completion_escapes_help():
-    fc = FishComplete(Command("x"), {}, "x", "_X_COMPLETE")
-    item = CompletionItem("--at", help="first\nsecond\tthird")
-    # The newline is escaped to the literal characters backslash-n and the tab
-    # becomes a space, so each completion stays on one line for fish.
-    assert fc.format_completion(item) == "plain,--at\tfirst\\nsecond third"
-
-
-def test_powershell_format_completion_escapes_help():
-    pc = PowerShellComplete(Command("x"), {}, "x", "_X_COMPLETE")
-    # Newlines (LF and CRLF) collapse to spaces so the help text stays
-    # on a single line and doesn't break the 3-lines-per-item framing
-    # consumed by the PowerShell completion script.
-    item = CompletionItem("--at", help="first\nsecond\r\nthird")
-    assert pc.format_completion(item) == "plain\n--at\nfirst second  third"
-    # Items without help text use the "_" sentinel, matching the format
-    # produced by ZshComplete.
-    item = CompletionItem("--at")
-    assert pc.format_completion(item) == "plain\n--at\n_"

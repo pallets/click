@@ -1,4 +1,6 @@
+import io
 import os
+import shutil
 import subprocess
 import sys
 from collections import namedtuple
@@ -9,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import click
+import click._termui_impl
 from click._compat import WIN
 
 EchoViaPagerTest = namedtuple(
@@ -257,3 +260,100 @@ def test_stress_echo_via_pager_exception_cleanup(_, monkeypatch, tmp_path):
     assert spawned, "pager subprocess was never started"
     for p in spawned:
         assert p.returncode is not None, "pager subprocess not reaped"
+
+
+def _get_real_pager_command() -> str:
+    """Return a real pager binary path used to exercise the pipe pager branch.
+
+    ..warning::
+        Unix-only for now: ``more.com`` on Windows is interactive and goes
+        through ``_tempfilepager`` rather than ``_pipepager``.
+    """
+    pager_path = shutil.which("cat")
+    assert pager_path is not None, "cat not available"
+    return pager_path
+
+
+@pytest.mark.skipif(
+    WIN,
+    reason="Exercises the pipe pager path; Windows uses _tempfilepager.",
+)
+@pytest.mark.parametrize(
+    ("color", "expected"),
+    [
+        pytest.param(False, "hello\n", id="strip ansi"),
+        pytest.param(True, click.style("hello", fg="red") + "\n", id="preserve ansi"),
+    ],
+)
+def test_echo_via_pager_real_pager_handles_ansi(monkeypatch, capfd, color, expected):
+    """``echo_via_pager`` should honor ``color`` like ``get_pager_file``."""
+    monkeypatch.setattr(click._termui_impl, "isatty", lambda _: True)
+    monkeypatch.setitem(
+        click._termui_impl.os.environ, "PAGER", _get_real_pager_command()
+    )
+
+    click.echo_via_pager(click.style("hello", fg="red"), color=color)
+
+    out, err = capfd.readouterr()
+    assert err == ""
+    assert out == expected
+
+
+def test_echo_via_pager_streams_each_write(monkeypatch):
+    """Each write is flushed so a slow generator streams to the pager incrementally
+    instead of buffering until the end.
+    """
+    calls = []
+
+    class RecordingStream(io.StringIO):
+        def __init__(self):
+            super().__init__()
+            self.color = None
+
+        def write(self, s):
+            calls.append("write")
+            return super().write(s)
+
+        def flush(self):
+            calls.append("flush")
+
+    stream = RecordingStream()
+    monkeypatch.setattr(click._termui_impl, "isatty", lambda _: False)
+    monkeypatch.setattr(click._termui_impl, "_default_text_stdout", lambda: stream)
+
+    def generate():
+        yield "a\n"
+        yield "b\n"
+        yield "c\n"
+
+    click.echo_via_pager(generate())
+
+    # No two writes are adjacent: every chunk is flushed before the next one,
+    # so the pager sees output as it is produced.
+    assert not any(
+        calls[i] == "write" and calls[i + 1] == "write" for i in range(len(calls) - 1)
+    )
+    assert calls.count("write") == 4  # three chunks plus the trailing newline
+    assert stream.getvalue() == "a\nb\nc\n\n"
+
+
+def test_echo_via_pager_tty_pager_missing(runner, monkeypatch):
+    """``echo_via_pager`` through the tty fallback keeps ``CliRunner`` working.
+
+    Regression via the pager fallback: a tty with ``PAGER`` pointing at a missing binary
+    used to close the runner's stdout, breaking ``CliRunner.invoke``.
+    """
+    monkeypatch.setattr(click._termui_impl, "isatty", lambda _: True)
+    monkeypatch.setitem(
+        click._termui_impl.os.environ,
+        "PAGER",
+        "click-tests-nonexistent-pager-9b3f2",
+    )
+
+    @click.command()
+    def cli():
+        click.echo_via_pager("Hello, Click!")
+
+    result = runner.invoke(cli)
+    assert not result.exception
+    assert result.output == "Hello, Click!\n"
