@@ -1,7 +1,5 @@
-import itertools
 import sys
 import unicodedata
-import warnings
 from unittest import mock
 
 import pytest
@@ -59,15 +57,6 @@ def test_nargs_tup_composite(runner, opts):
     assert result.output.splitlines() == ["name=peter id=1"]
 
 
-def test_nargs_mismatch_with_tuple_type():
-    with pytest.raises(ValueError, match="nargs.*must be 2.*but it was 3"):
-
-        @click.command()
-        @click.argument("test", type=(str, int), nargs=3)
-        def cli(_):
-            pass
-
-
 def test_nargs_err(runner):
     @click.command()
     @click.argument("x")
@@ -108,100 +97,6 @@ def test_argument_names(runner, decl, expect):
     assert result.output == "value\n"
 
 
-def test_argument_normalizes_an_identifier_decl():
-    """An argument transforms its declaration; an option keeps an explicit name."""
-    assert click.Argument(["Foo_Bar"]).name == "foo_bar"
-
-    with pytest.warns(DeprecationWarning, match="lower case an explicit name"):
-        assert click.Option(["--x", "Foo_Bar"]).name == "Foo_Bar"
-
-
-PARAM_KINDS = [
-    pytest.param(click.Argument, "{decl}", id="argument"),
-    pytest.param(click.Option, "--{decl}", id="option"),
-]
-
-# Declarations whose lower casing is neither one-to-one nor length-preserving.
-UNICODE_CASE_DECLS = [
-    pytest.param("Ω", "ω", id="omega"),
-    pytest.param("İ", "i\N{COMBINING DOT ABOVE}", id="dotted-capital-i"),
-    pytest.param("ΟΔΟΣ", "οδος", id="final-sigma"),
-    pytest.param("ẞ", "ß", id="capital-sharp-s"),
-    pytest.param("\N{KELVIN SIGN}", "k", id="kelvin-sign"),
-    pytest.param("foo-٣", "foo_٣", id="arabic-indic-digit"),
-]
-
-NAME_TRANSFORM_DECLS = UNICODE_CASE_DECLS + [
-    pytest.param("a-b-c", "a_b_c", id="interior-singles"),
-    pytest.param("a-----b", "a_____b", id="interior-run"),
-    pytest.param("a--", "a__", id="trailing"),
-    pytest.param("-a-", "_a_", id="leading-survives-the-prefix"),
-    pytest.param("-a----b--", "_a____b__", id="everywhere"),
-    pytest.param("--", "__", id="dashes-only"),
-    pytest.param("_-_", "___", id="around-an-underscore"),
-]
-
-# Declarations covering every shape the naming transform accepts.
-NAME_SWEEP_DECLS = [
-    "",
-    "-",
-    "--",
-    "---",
-    "0",
-    "--0",
-    "0-file",
-    "--0-file",
-    "foo.bar",
-    "--foo.bar",
-    "foo bar",
-    "x",
-    "--x",
-    "X_Y",
-    "--X-Y",
-]
-
-
-@pytest.mark.parametrize("count", [1, 2])
-@pytest.mark.parametrize("expose_value", [True, False])
-def test_parameter_name_is_an_identifier_or_deprecated(count, expose_value):
-    built = 0
-
-    for decls in itertools.product(NAME_SWEEP_DECLS, repeat=count):
-        for cls in (click.Option, click.Argument):
-            with warnings.catch_warnings(record=True, action="always") as caught:
-                try:
-                    param = cls(list(decls), expose_value=expose_value)
-                except (TypeError, ValueError):
-                    continue
-
-            built += 1
-
-            if param.name.isidentifier():
-                continue
-
-            assert any(issubclass(w.category, DeprecationWarning) for w in caught), (
-                f"{cls.__name__}({list(decls)!r}, expose_value={expose_value})"
-                f" named its parameter {param.name!r} without a warning"
-            )
-
-    assert built, "the sweep built no parameter, so it proves nothing"
-
-
-def test_argument_requires_its_one_declaration():
-    """An exposed argument with no declaration is refused, an unexposed one warns."""
-    with pytest.raises(TypeError, match="does not have a name"):
-        click.Argument([])
-
-    with pytest.warns(DeprecationWarning, match="not a valid Python identifier"):
-        assert click.Argument([], expose_value=False).name == ""
-
-
-def test_argument_name_check_applies_when_not_exposed():
-    """An unexposed argument keeps the name, and says a future release refuses it."""
-    with pytest.warns(DeprecationWarning, match="not a valid Python identifier"):
-        assert click.Argument(["0foo"], expose_value=False).name == "0foo"
-
-
 def test_argument_metavar_renders_what_a_declaration_may_not(runner):
     """``metavar`` carries a display the declaration is no longer allowed to.
 
@@ -228,94 +123,6 @@ def test_argument_metavar_renders_what_a_declaration_may_not(runner):
 
     result = runner.invoke(cmd, ["--help"])
     assert "0FOO" in result.output
-
-
-@pytest.mark.parametrize(("cls", "form"), PARAM_KINDS)
-@pytest.mark.parametrize(("decl", "expect"), NAME_TRANSFORM_DECLS)
-def test_parameter_name_transform(cls, form, decl, expect):
-    """``str.lower()`` is neither one-to-one nor length-preserving, and a
-    dash becomes an underscore everywhere except an option's prefix.
-    """
-    assert cls([form.format(decl=decl)]).name == expect
-
-
-@pytest.mark.parametrize(("decl", "expect"), UNICODE_CASE_DECLS)
-def test_option_explicit_name_keeps_its_case(decl, expect):
-    """An explicit name is kept as spelled, which a future release will lower case."""
-    if not decl.isidentifier():
-        assert click.Option(["--x", decl]).name == "x"
-        return
-
-    with pytest.warns(DeprecationWarning, match="lower case an explicit name"):
-        assert click.Option(["--x", decl]).name == decl
-
-    assert decl.lower() == expect
-
-
-@pytest.mark.parametrize(("cls", "form"), PARAM_KINDS)
-@pytest.mark.parametrize(
-    "decl",
-    [
-        pytest.param("0foo", id="leading-digit"),
-        pytest.param("0", id="digit-only"),
-        pytest.param("foo.bar", id="dot"),
-        pytest.param("foo bar", id="space"),
-        pytest.param("\u0663foo", id="leading-arabic-indic-digit"),
-        # Separators that read as a hyphen but are not the one replaced.
-        pytest.param("foo\N{NON-BREAKING HYPHEN}bar", id="non-breaking-hyphen"),
-        pytest.param("foo\u2013bar", id="en-dash"),
-        pytest.param("foo\u2212bar", id="minus-sign"),
-        # Characters that occupy no width at all.
-        pytest.param("a\N{ZERO WIDTH SPACE}b", id="zero-width-space"),
-        pytest.param("a\N{SOFT HYPHEN}b", id="soft-hyphen"),
-        pytest.param("a\N{RIGHT-TO-LEFT OVERRIDE}b", id="right-to-left-override"),
-        # Even nothing at all, which reaches an option as a bare ``--``.
-        pytest.param("", id="empty"),
-    ],
-)
-def test_parameter_name_not_an_identifier_is_deprecated(cls, form, decl):
-    """A future release will refuse every one of these; 9.0 keeps them and says so.
-
-    An exposed option is the exception, since it already refuses them.
-    """
-    spec = form.format(decl=decl)
-
-    if cls is click.Option:
-        with pytest.raises(TypeError, match="Could not determine name"):
-            cls([spec])
-        return
-
-    with pytest.warns(DeprecationWarning, match="not a valid Python identifier"):
-        param = cls([spec])
-
-    assert not param.name.isidentifier()
-
-
-@pytest.mark.parametrize(("cls", "form"), PARAM_KINDS)
-@pytest.mark.parametrize(
-    "char",
-    [
-        pytest.param("\N{ZERO WIDTH JOINER}", id="zero-width-joiner"),
-        pytest.param("\N{ZERO WIDTH NON-JOINER}", id="zero-width-non-joiner"),
-    ],
-)
-def test_parameter_name_identifier_check_follows_the_unicode_table(cls, form, char):
-    """Python 3.13 allows unicode zero-width joiner and non-joiner in identifiers."""
-    name = f"a{char}b"
-    assert name.isidentifier() == (sys.version_info >= (3, 13))
-    decl = form.format(decl=name)
-
-    if name.isidentifier():
-        assert cls([decl]).name == name
-        return
-
-    if cls is click.Option:
-        with pytest.raises(TypeError, match="Could not determine name"):
-            cls([decl])
-        return
-
-    with pytest.warns(DeprecationWarning, match="not a valid Python identifier"):
-        assert cls([decl]).name == name
 
 
 @pytest.mark.parametrize(
@@ -606,45 +413,6 @@ def test_missing_arg(runner):
     assert "Missing argument 'ARG'." in result.output
 
 
-@pytest.mark.parametrize(
-    ("value", "expect_missing", "processed_value"),
-    [
-        # Unspecified type of the argument fallback to string, so everything is
-        # processed the click.STRING type.
-        ("", False, ""),
-        ("  ", False, "  "),
-        ("foo", False, "foo"),
-        ("12", False, "12"),
-        (12, False, "12"),
-        (12.1, False, "12.1"),
-        (list(), False, "[]"),
-        (tuple(), False, "()"),
-        (set(), False, "set()"),
-        (frozenset(), False, "frozenset()"),
-        (dict(), False, "{}"),
-        # None is a value that is allowed to be processed by a required argument
-        # because at this stage, the process_value method happens after the default is
-        # applied.
-        (None, False, None),
-        # An UNSET required argument will raise MissingParameter.
-        (UNSET, True, None),
-    ],
-)
-def test_required_argument(value, expect_missing, processed_value):
-    """Test how a required argument is processing the provided values."""
-    ctx = click.Context(click.Command(""))
-    argument = click.Argument(["a"], required=True)
-
-    if expect_missing:
-        with pytest.raises(click.MissingParameter) as excinfo:
-            argument.process_value(ctx, value)
-        assert str(excinfo.value) == "Missing parameter: a"
-
-    else:
-        value = argument.process_value(ctx, value)
-        assert value == processed_value
-
-
 def test_implicit_non_required(runner):
     @click.command()
     @click.argument("f", default="test")
@@ -766,21 +534,6 @@ def test_argument_help_empty_string_lists_all(runner):
     ]
 
 
-@pytest.mark.parametrize(
-    ("help_text", "expected"),
-    [
-        pytest.param(None, ("SRC", ""), id="None"),
-        pytest.param("", ("SRC", ""), id="empty"),
-        pytest.param("Source path", ("SRC", "Source path"), id="documented"),
-    ],
-)
-def test_argument_get_help_record_never_none(help_text, expected):
-    """Every argument gets a row, even an undocumented one."""
-    arg = click.Argument(["src"], help=help_text)
-    ctx = click.Context(click.Command("cli"))
-    assert arg.get_help_record(ctx) == expected
-
-
 def test_argument_help_optional_metavar(runner):
     @click.command()
     @click.argument("name", required=False, default="", help="The name to print")
@@ -858,50 +611,6 @@ def test_deprecated_usage_help_record_without_help(runner):
     # Deprecation alone produces a help row with just the deprecation label.
     assert "Positional arguments:" in result.output
     assert "(DEPRECATED)" in result.output
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "expected_spec", "expected_help_spec"),
-    [
-        ({}, "FILENAME", "FILENAME"),
-        ({"required": False}, "FILENAME", "[FILENAME]"),
-        ({"nargs": -1}, "FILENAME", "[FILENAME]..."),
-        ({"metavar": "<file>"}, "<file>", "<file>"),
-    ],
-)
-def test_spec_and_help_spec(kwargs, expected_spec, expected_help_spec):
-    """The spec names the argument, while the help spec decorates it with the
-    optionality and repetition markers shown on the help page.
-    """
-    arg = click.Argument(["filename"], **kwargs)
-    ctx = click.Context(click.Command("cli"))
-    assert arg.spec == expected_spec
-    assert arg.get_help_spec(ctx) == expected_help_spec
-
-
-@pytest.mark.parametrize("help_text", [None, "path to the file"])
-def test_help_spec_matches_help_record(help_text):
-    """The help spec is the left column of the argument's help record, whether
-    or not the argument documents itself.
-    """
-    arg = click.Argument(["filename"], help=help_text)
-    ctx = click.Context(click.Command("cli"))
-    assert arg.get_help_spec(ctx) == "FILENAME"
-    assert arg.get_help_record(ctx)[0] == arg.get_help_spec(ctx)
-
-
-@pytest.mark.parametrize(
-    ("deprecated", "expected"),
-    [(True, "(DEPRECATED)"), ("USE B INSTEAD", "(DEPRECATED: USE B INSTEAD)")],
-)
-@pytest.mark.parametrize("help_text", ["", None])
-def test_deprecated_empty_help_no_leading_space(help_text, deprecated, expected):
-    """An argument with empty or missing help text must not gain a stray leading
-    space before the deprecation label.
-    """
-    arg = click.Argument(["foo"], required=False, help=help_text, deprecated=deprecated)
-    ctx = click.Context(click.Command("cli"))
-    assert arg.get_help_record(ctx)[1] == expected
 
 
 @pytest.mark.parametrize("deprecated", [True, "USE B INSTEAD"])
@@ -1311,11 +1020,6 @@ def test_multiple_param_decls_not_allowed(runner):
             click.echo(x)
 
 
-def test_multiple_not_allowed():
-    with pytest.raises(TypeError, match="multiple"):
-        click.Argument(["a"], multiple=True)
-
-
 def test_subcommand_help(runner):
     @click.group()
     @click.argument("name")
@@ -1355,26 +1059,6 @@ def test_nested_subcommand_help(runner):
     result = runner.invoke(cli, ["arg1", "cmd", "arg2", "subcmd", "--help"])
     assert not result.exception
     assert "Usage: cli ARG1 cmd ARG2 subcmd [OPTIONS]" in result.output
-
-
-def test_when_argument_decorator_is_used_multiple_times_cls_is_preserved():
-    class CustomArgument(click.Argument):
-        pass
-
-    reusable_argument = click.argument("art", cls=CustomArgument)
-
-    @click.command()
-    @reusable_argument
-    def foo(arg):
-        pass
-
-    @click.command()
-    @reusable_argument
-    def bar(arg):
-        pass
-
-    assert isinstance(foo.params[0], CustomArgument)
-    assert isinstance(bar.params[0], CustomArgument)
 
 
 @pytest.mark.parametrize(

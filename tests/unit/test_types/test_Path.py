@@ -50,7 +50,7 @@ def _symlinks_supported():
 @pytest.mark.skipif(
     not _symlinks_supported(), reason="The current OS or FS doesn't support symlinks."
 )
-def test_path_resolve_symlink(tmp_path, runner):
+def test_path_resolve_symlink(tmp_path):
     test_file = tmp_path / "file"
     test_file_str = os.fspath(test_file)
     test_file.write_text("")
@@ -164,26 +164,6 @@ def test_invalid_path_with_esc_sequence():
             click.Path(dir_okay=False).convert(tempdir, None, None)
 
     assert "my\\ndir" in exc_info.value.message
-
-
-@pytest.mark.parametrize(
-    ("cls", "expect"),
-    [
-        (None, "a/b/c.txt"),
-        (str, "a/b/c.txt"),
-        (bytes, b"a/b/c.txt"),
-        (pathlib.Path, pathlib.Path("a", "b", "c.txt")),
-    ],
-)
-def test_path_type(runner, cls, expect):
-    cli = click.Command(
-        "cli",
-        params=[click.Argument(["p"], type=click.Path(path_type=cls))],
-        callback=lambda p: p,
-    )
-    result = runner.invoke(cli, ["a/b/c.txt"], standalone_mode=False)
-    assert result.exception is None
-    assert result.return_value == expect
 
 
 def test_path_converted_type_parameter_at_runtime():

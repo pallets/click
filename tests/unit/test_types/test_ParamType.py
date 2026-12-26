@@ -1,6 +1,7 @@
 import typing as t
 
 import click
+import click.types
 
 
 def test_param_type_input_parameter_defaults_at_runtime():
@@ -22,3 +23,10 @@ def test_param_type_subclass_omitting_input_parameter():
     doubling = DoublingType()
     assert doubling("21") == 42
     assert doubling(None) is None
+
+
+def test_paramtype_no_name():
+    class TestType(click.ParamType):
+        pass
+
+    assert TestType().to_info_dict()["name"] == "TestType"

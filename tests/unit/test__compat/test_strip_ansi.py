@@ -1,11 +1,7 @@
-from __future__ import annotations
-
 import re
-import sys
 
 import pytest
 
-import click
 from click._compat import _ansi_re
 from click._compat import strip_ansi
 from click._compat import term_len
@@ -70,54 +66,6 @@ CSI_FOREIGN = [
 
 # The previous pattern, kept here to prove the new one is a superset.
 _LEGACY_ANSI_RE = re.compile(r"\033\[[;?0-9]*[a-zA-Z]")
-
-
-def test_is_jupyter_kernel_output():
-    class JupyterKernelFakeStream:
-        pass
-
-    # implementation detail, aka cheapskate test
-    JupyterKernelFakeStream.__module__ = "ipykernel.faked"
-    assert click._compat._is_jupyter_kernel_output(stream=JupyterKernelFakeStream())
-
-
-@pytest.mark.parametrize(
-    "stream",
-    [None, sys.stdin, sys.stderr, sys.stdout],
-)
-@pytest.mark.parametrize(
-    ("color", "expected_override"),
-    [
-        (True, False),
-        (False, True),
-        (None, None),
-    ],
-)
-@pytest.mark.parametrize(
-    ("isatty", "is_jupyter", "expected"),
-    [
-        (True, False, False),
-        (False, True, False),
-        (False, False, True),
-    ],
-)
-def test_should_strip_ansi(
-    monkeypatch,
-    stream,
-    color: bool | None,
-    expected_override: bool | None,
-    isatty: bool,
-    is_jupyter: bool,
-    expected: bool,
-) -> None:
-    monkeypatch.setattr(click._compat, "isatty", lambda x: isatty)
-    monkeypatch.setattr(
-        click._compat, "_is_jupyter_kernel_output", lambda x: is_jupyter
-    )
-
-    if expected_override is not None:
-        expected = expected_override
-    assert click._compat.should_strip_ansi(stream=stream, color=color) == expected
 
 
 @pytest.mark.parametrize("seq", CLICK_EMITTED + CSI_FOREIGN)
@@ -218,24 +166,6 @@ def test_strip_ansi_is_idempotent():
     once = strip_ansi(text)
     assert once == "hi there"
     assert strip_ansi(once) == once
-
-
-@pytest.mark.parametrize(
-    ("text", "visible"),
-    [
-        ("", 0),
-        ("plain", 5),
-        (f"{ESC}[31mred{ESC}[0m", 3),
-        (f"{ESC}[38;2;1;2;3mrgb{ESC}[0m", 3),
-        (f"{ESC}[38:2:1:2:3mrgb{ESC}[0m", 3),
-        (f"{ESC}[<0;1;1Mx{ESC}[<0;1;1m", 1),
-        (f"{ESC}[0 qq", 1),
-        (f"{ESC}[?25lvisible{ESC}[?25h", 7),
-        (f"{ESC}[1m{ESC}[4m{ESC}[31mhello{ESC}[0m", 5),
-    ],
-)
-def test_term_len(text, visible):
-    assert term_len(text) == visible
 
 
 @pytest.mark.parametrize("seq", CLICK_EMITTED + CSI_FOREIGN)

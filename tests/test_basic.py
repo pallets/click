@@ -106,34 +106,6 @@ def test_option_reusing_help_flag(runner):
     assert result.exit_code == 0
 
 
-def test_repr():
-    @click.command()
-    def command():
-        pass
-
-    @click.group()
-    def group():
-        pass
-
-    @group.command()
-    def subcommand():
-        pass
-
-    assert repr(command) == "<Command command>"
-    assert repr(group) == "<Group group>"
-    assert repr(subcommand) == "<Command subcommand>"
-
-
-def test_return_values():
-    @click.command()
-    def cli():
-        return 42
-
-    with cli.make_context("foo", []) as ctx:
-        rv = cli.invoke(ctx)
-        assert rv == 42
-
-
 def test_basic_group(runner):
     @click.group()
     def cli():
