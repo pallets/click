@@ -113,7 +113,7 @@ def _outside_click_stacklevel(skip: cabc.Container[str] = ()) -> int:
         between ``__init_subclass__`` and the ``class`` statement that the
         warning must point at.
 
-    .. versionadded:: 8.6.0
+    .. versionadded:: 9.0.0
     """
     frame: FrameType | None = sys._getframe(1)
     level = 1
@@ -1709,9 +1709,13 @@ class Command:
                 assert looking_opt is not None
                 tokens.append(token)
 
-                if (looking_opt.nargs == 1 and looks_like_opt(token)) or len(
-                    tokens
-                ) < looking_opt.nargs:
+                # A token that is not a string, like an int passed by a test, is
+                # a value.
+                if (
+                    looking_opt.nargs == 1
+                    and isinstance(token, str)
+                    and looks_like_opt(token)
+                ) or len(tokens) < looking_opt.nargs:
                     # Next token is an opt, or there aren't enough tokens left.
                     # Mark the current opt as needing a value, handled during
                     # processing.
@@ -1783,6 +1787,15 @@ class Command:
 
         :raise BadArgumentUsage: An argument has some but not all of its values.
         """
+
+        def partial_value(arg: Argument, given: int) -> BadArgumentUsage:
+            message = ngettext(
+                "Argument {name!r} requires {nargs} values but 1 was given.",
+                "Argument {name!r} requires {nargs} values but {len} were given.",
+                given,
+            ).format(name=arg.make_metavar(ctx), nargs=arg.nargs, len=given)
+            return BadArgumentUsage(message, ctx=ctx)
+
         # Treat args as a stack, with the first at the top.
         arg_params.reverse()
 
@@ -1805,17 +1818,18 @@ class Command:
                 if buffer:
                     values[arg.name].append(tuple(buffer))
 
-                # Apply a proper fix once decide what to do for optional
-                # arguments after a variadic. Compatibility with the old
-                # parser: when optional arguments are after a variadic,
-                # are filled from the right, so with too few tokens
-                # the leftmost ones are the ones left missing. It
-                # does not take into account whether the argument is
-                # optional or required.
+                # Fill the arguments after a variadic from the right, like the
+                # parser of Click 8: with too few tokens, the leftmost ones get
+                # no value, whether they are optional or required. An argument
+                # that would get only some of its values is an error. Whether an
+                # optional argument should be the one left missing is undecided.
                 while arg_params and need_n > len(rest):
                     skipped = arg_params.pop()
                     param_order.append(skipped)
                     need_n -= skipped.nargs
+
+                    if need_n < len(rest):
+                        raise partial_value(skipped, len(rest) - need_n)
             elif arg.nargs == 1:
                 if rest:
                     values[arg.name].append(rest.pop(0))
@@ -1828,12 +1842,7 @@ class Command:
                 # completion still sees the argument as incomplete.
                 rest.clear()
             elif rest:
-                message = ngettext(
-                    "Argument {name!r} requires {nargs} values but 1 was given.",
-                    "Argument {name!r} requires {nargs} values but {len} were given.",
-                    len(rest),
-                ).format(name=arg.make_metavar(ctx), nargs=arg.nargs, len=len(rest))
-                raise BadArgumentUsage(message, ctx=ctx)
+                raise partial_value(arg, len(rest))
 
     def invoke(self, ctx: Context) -> t.Any:
         """Given a context, this invokes the attached callback (if it exists)
@@ -2763,6 +2772,17 @@ class Parameter(ABC):
     def __init_subclass__(cls, **kwargs: t.Any) -> None:
         super().__init_subclass__(**kwargs)
 
+        if "human_readable_name" in cls.__dict__:
+            import warnings
+
+            warnings.warn(
+                f"{cls.__name__} overrides 'human_readable_name'. Click no"
+                " longer reads that property. Override 'spec' instead. Click"
+                " will remove 'human_readable_name' in a future release.",
+                DeprecationWarning,
+                stacklevel=_outside_click_stacklevel(skip=("abc",)),
+            )
+
         if "consume_value" in cls.__dict__:
             import warnings
 
@@ -2897,7 +2917,7 @@ class Parameter(ABC):
     ) -> tuple[str, list[str], list[str]]: ...
 
     def _check_name_is_usable(self, name: str, decls: cabc.Sequence[str]) -> None:
-        """Warn about a name Click 9.0 will refuse.
+        """Warn about a name a future Click release will refuse.
 
         A name is refused for one of two reasons, and never for both: it is not
         an identifier (``0-file``), or it is a keyword (``from``).
@@ -2912,7 +2932,7 @@ class Parameter(ABC):
         :mod:`warnings` is on the allow-list ``tests/test_imports.py`` holds
         Click's import footprint to.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         import keyword
 
@@ -2942,12 +2962,32 @@ class Parameter(ABC):
         from that same declaration, unless the developer passed an explicit
         name. A parameter without declarations returns its :attr:`name`.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         if not self.opts:
             return self.name
 
         return max(self.opts, key=lambda opt: len(_split_opt(opt)[0]))
+
+    @property
+    def human_readable_name(self) -> str:
+        """Returns how the user spells this parameter on the command line.
+
+        .. deprecated:: 9.0.0
+            Will be removed in a future Click release. Use :attr:`spec` instead. For an
+            option this returned the internal :attr:`name`, so the value changes from
+            ``times`` to ``--times``. Click no longer reads this property, so an
+            override in a subclass has no effect.
+        """
+        import warnings
+
+        warnings.warn(
+            "'human_readable_name' is deprecated and will be removed in a future"
+            " Click release. Use 'spec' instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.spec
 
     def get_help_spec(self, ctx: Context) -> str:
         """Returns the left column of this parameter's help record.
@@ -2960,7 +3000,7 @@ class Parameter(ABC):
         Unlike ``get_help_record()``, the spec is produced even when the
         parameter is left out of the help page, like a hidden option.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         return self.spec
 
@@ -3824,9 +3864,9 @@ class Option(Parameter):
         return result
 
     def _check_name_is_normalized(self, name: str, decls: cabc.Sequence[str]) -> None:
-        """Warn about an explicit name Click 9.0 will spell differently.
+        """Warn about an explicit name a future Click release will spell differently.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         normalized = name.lower()
 
@@ -3837,7 +3877,7 @@ class Option(Parameter):
 
         warnings.warn(
             f"Option {list(decls)!r} uses {name!r} as its name. A future Click"
-            f" release will lower cases an explicit name like any other"
+            f" release will lower case an explicit name like any other"
             f" declaration, naming {normalized!r} instead.",
             DeprecationWarning,
             stacklevel=_outside_click_stacklevel(),
@@ -4285,7 +4325,7 @@ class Argument(Parameter):
         :attr:`metavar` if one was given, and the uppercased :attr:`name`
         otherwise.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         if self.metavar is not None:
             return self.metavar
@@ -4338,7 +4378,7 @@ class Argument(Parameter):
         """Returns the left column of the argument's help record: its metavar,
         like ``FILENAME`` or ``[FILENAME]``.
 
-        .. versionadded:: 8.6.0
+        .. versionadded:: 9.0.0
         """
         return self.make_metavar(ctx)
 

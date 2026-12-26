@@ -363,7 +363,7 @@ class CliRunner:
         output from stale stream references, C extensions, and subprocesses.
         ``fd`` is not supported on Windows.
 
-    .. versionchanged:: 8.6.0
+    .. versionchanged:: 9.0.0
         ``echo_stdin`` echoes the `<stdin>` bytes ``\\x04`` and ``\\x1a`` to
         `<stdout>` as ``^D`` and ``^Z`` and no longer passes them to the command.
 
@@ -659,7 +659,7 @@ class CliRunner:
             they can hold a setting named like a parameter of this method,
             such as ``color``.
 
-        .. versionchanged:: 8.6.0
+        .. versionchanged:: 9.0.0
             Added the ``context_settings`` parameter.
 
         .. versionadded:: 8.2

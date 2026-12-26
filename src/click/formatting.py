@@ -54,7 +54,7 @@ def wrap_text(
     :param preserve_paragraphs: if this flag is set then the wrapping will
                                 intelligently handle paragraphs.
 
-    .. versionchanged:: 8.6.0
+    .. versionchanged:: 9.0.0
         Lines no longer break within a hyphenated word or a long word. A word
         wider than ``width`` goes on a line of its own.
 

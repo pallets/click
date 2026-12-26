@@ -798,3 +798,8 @@ value will be `flag_value`.
     invoke(hello, args=["--name", "Value"])
     invoke(hello, args=["--name"])
 ```
+
+Since the value is optional, Click reads a next token that starts with a
+dash as another option, not as the value. To pass such a value, like
+`-2`, attach it to the option name: `--name=-2`, or `-n-2` for a short
+name.

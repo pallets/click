@@ -15,6 +15,11 @@ Unreleased
     name and its arguments are in `Context.args`.
   - Better error messages when parsing fails.
 
+- An option name used by two options, such as `--dark`, raises a `TypeError`
+  when parsing instead of showing a warning. This includes a boolean flag whose
+  on name is the off name of another, such as `--dark/--light` and
+  `--light/--dark`, which showed no warning. {pr}`3924`
+
 - Option names that only become equal after `token_normalize_func`, such as
   `-v` and `-V` with a lower-casing function, raise a `TypeError` when parsing
   instead of one silently making the other unreachable. This includes the on
@@ -23,6 +28,9 @@ Unreleased
 - An optional argument declared before a required variadic (`nargs=-1`)
   argument raises a `TypeError` when parsing, since its default could never be
   used. Use an option instead. {pr}`3924`
+
+- An option with an optional value accepts a value that starts with a dash
+  when it is attached, like `--level=-2` or `-l-2`. {pr}`3924`
 
 - Drop support for Python 3.10. {pr}`3920` {pr}`3921`
 
@@ -42,8 +50,6 @@ Unreleased
   - `click.utils.make_default_short_help`, deprecated in 8.5, is removed.
   - `click.utils.PacifyFlushWrapper`, deprecated in 8.5, is removed.
   - `click.utils.safecall`, deprecated in 8.5, is removed.
-  - `Parameter.human_readable_name` is removed. Use {attr}`Parameter.spec`
-    instead.
   - `CliRunner.isolated_filesystem`, deprecated in 8.5, is removed. Use
     {class}`tempfile.TemporaryDirectory` or pytest's `tmp_path` fixture with
     absolute paths instead.
@@ -64,11 +70,11 @@ Unreleased
 - Error messages and deprecation warnings name an option by its spec instead of
   its internal name, so they read `The option '--my-option' is deprecated.` where
   they read `The option 'my_option' is deprecated.` before. {pr}`3877`
-- {attr}`Parameter.human_readable_name` is deprecated and will be removed in
-  Click 9.0. Use {attr}`Parameter.spec` instead. It returned the internal name
-  for options, so its value changes from `my_option` to `--my-option`. Click no
-  longer reads it, and a subclass that overrides it gets a warning when the class
-  is defined. {pr}`3877`
+- {attr}`Parameter.human_readable_name` is deprecated and will be removed in a
+  future Click release. Use {attr}`Parameter.spec` instead. It returned the
+  internal name for options, so its value changes from `my_option` to
+  `--my-option`. Click no longer reads it, and a subclass that overrides it gets
+  a warning when the class is defined. {pr}`3877`
 - `Parameter.consume_value` is deprecated and will be removed. {pr}`3924`
 - With `echo_stdin=True`, {class}`CliRunner` echoes the `\x04` and `\x1a`
   `<stdin>` bytes to `<stdout>` as `^D` and `^Z`, and no longer passes them to

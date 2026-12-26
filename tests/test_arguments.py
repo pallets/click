@@ -112,7 +112,7 @@ def test_argument_normalizes_an_identifier_decl():
     """An argument transforms its declaration; an option keeps an explicit name."""
     assert click.Argument(["Foo_Bar"]).name == "foo_bar"
 
-    with pytest.warns(DeprecationWarning, match="lower cases an explicit name"):
+    with pytest.warns(DeprecationWarning, match="lower case an explicit name"):
         assert click.Option(["--x", "Foo_Bar"]).name == "Foo_Bar"
 
 
@@ -197,7 +197,7 @@ def test_argument_requires_its_one_declaration():
 
 
 def test_argument_name_check_applies_when_not_exposed():
-    """An unexposed argument keeps the name, and says Click 9.0 will refuse it."""
+    """An unexposed argument keeps the name, and says a future release refuses it."""
     with pytest.warns(DeprecationWarning, match="not a valid Python identifier"):
         assert click.Argument(["0foo"], expose_value=False).name == "0foo"
 
@@ -241,12 +241,12 @@ def test_parameter_name_transform(cls, form, decl, expect):
 
 @pytest.mark.parametrize(("decl", "expect"), UNICODE_CASE_DECLS)
 def test_option_explicit_name_keeps_its_case(decl, expect):
-    """An explicit name is kept as spelled, where Click 9.0 transforms it."""
+    """An explicit name is kept as spelled, which a future release will lower case."""
     if not decl.isidentifier():
         assert click.Option(["--x", decl]).name == "x"
         return
 
-    with pytest.warns(DeprecationWarning, match="lower cases an explicit name"):
+    with pytest.warns(DeprecationWarning, match="lower case an explicit name"):
         assert click.Option(["--x", decl]).name == decl
 
     assert decl.lower() == expect
@@ -274,7 +274,7 @@ def test_option_explicit_name_keeps_its_case(decl, expect):
     ],
 )
 def test_parameter_name_not_an_identifier_is_deprecated(cls, form, decl):
-    """Click 9.0 refuses every one of these; 8.6 keeps them and says so.
+    """A future release will refuse every one of these; 9.0 keeps them and says so.
 
     An exposed option is the exception, since it already refuses them.
     """
@@ -1026,6 +1026,74 @@ def test_variadic_then_optional_and_required(runner, params, args, expect):
     if isinstance(expect, type):
         with pytest.raises(expect):
             runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
+    else:
+        result = runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
+        assert result.return_value == expect
+
+
+@pytest.mark.parametrize(
+    ("params", "args", "expect"),
+    [
+        # Usage: cli [CITIES]... POINT...
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["point"], nargs=2),
+            ],
+            ["paris"],
+            "Argument 'POINT...' requires 2 values but 1 was given.",
+            id="required-pair",
+        ),
+        # Usage: cli [CITIES]... [DAY] [POINT]...
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["day"], required=False),
+                click.Argument(["point"], nargs=2, required=False),
+            ],
+            ["paris"],
+            "Argument '[POINT]...' requires 2 values but 1 was given.",
+            id="optional-then-pair",
+        ),
+        # Usage: cli [CITIES]... [POINT]... [DAY]
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["point"], nargs=2, required=False),
+                click.Argument(["day"], required=False),
+            ],
+            ["paris", "monday"],
+            "Argument '[POINT]...' requires 2 values but 1 was given.",
+            id="pair-then-optional",
+        ),
+        pytest.param(
+            [
+                click.Argument(["cities"], nargs=-1),
+                click.Argument(["point"], nargs=2, required=False),
+                click.Argument(["day"], required=False),
+            ],
+            ["monday"],
+            {"cities": (), "point": None, "day": "monday"},
+            id="pair-left-missing",
+        ),
+    ],
+)
+@pytest.mark.parametrize("allow_extra_args", [False, True])
+def test_variadic_then_pair(runner, params, args, expect, allow_extra_args):
+    """The arguments after a variadic fill from the right, and one that gets only
+    some of its values is an error, not a missing or an extra argument.
+    """
+    cli = click.Command(
+        "cli",
+        params=params,
+        callback=lambda **kw: kw,
+        context_settings={"allow_extra_args": allow_extra_args},
+    )
+
+    if isinstance(expect, str):
+        result = runner.invoke(cli, args)
+        assert result.exit_code == 2
+        assert expect in result.output
     else:
         result = runner.invoke(cli, args, standalone_mode=False, catch_exceptions=False)
         assert result.return_value == expect

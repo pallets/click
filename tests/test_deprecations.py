@@ -33,10 +33,36 @@ def test_unknown_attribute_raises(module):
         _ = module.no_such_attribute
 
 
+@pytest.mark.parametrize(
+    ("param", "expected"),
+    [
+        (click.Option(["-t", "--times"]), "--times"),
+        (click.Argument(["filename"]), "FILENAME"),
+    ],
+    ids=["option", "argument"],
+)
+def test_parameter_human_readable_name_deprecated(param, expected):
+    with pytest.warns(DeprecationWarning, match="human_readable_name"):
+        assert param.human_readable_name == expected
+
+    assert param.spec == expected
+
+
+@pytest.mark.parametrize("base", [click.Parameter, click.Option, click.Argument])
+def test_parameter_human_readable_name_override_deprecated(base):
+    """Click reads ``spec``, so an override of the old property has no effect."""
+    with pytest.warns(DeprecationWarning, match="Override 'spec' instead"):
+
+        class Custom(base):  # type: ignore[misc, valid-type]
+            @property
+            def human_readable_name(self) -> str:
+                return "custom"
+
+
 @pytest.mark.parametrize("base", [click.Parameter, click.Option, click.Argument])
 def test_parameter_subclass_without_override_is_silent(base):
-    """The warning names a subclass that overrides a deprecated method, and no
-    other.
+    """The warning names a subclass that overrides a deprecated method or property, and
+    no other.
     """
     with warnings.catch_warnings(action="error", category=DeprecationWarning):
 
@@ -157,7 +183,7 @@ def test_parameter_consume_value_override_still_called(runner):
     ],
 )
 def test_unusable_name_deprecated(make_param, match):
-    """A name Click 9.0 refuses reports which of its two rules it broke."""
+    """A name a future release will refuse reports which of its two rules it broke."""
     with pytest.warns(DeprecationWarning, match=match):
         make_param()
 
@@ -209,8 +235,8 @@ def test_unusable_name_says_it_will_raise(make_param):
     ],
 )
 def test_unnormalized_explicit_name_deprecated(decl, expect):
-    """Click 9.0 lower cases an explicit name like any other declaration."""
-    with pytest.warns(DeprecationWarning, match="lower cases an explicit name"):
+    """A future release will lower case an explicit name like any declaration."""
+    with pytest.warns(DeprecationWarning, match="lower case an explicit name"):
         param = click.Option(["--x", decl])
 
     assert param.name == decl
@@ -227,7 +253,7 @@ def test_unnormalized_explicit_name_deprecated(decl, expect):
     ],
 )
 def test_normalized_explicit_name_not_deprecated(recwarn, decls):
-    """A name already spelled the way 9.0 spells it says nothing."""
+    """A name already spelled the way a future release spells it says nothing."""
     click.Option(decls)
     assert [w for w in recwarn if issubclass(w.category, DeprecationWarning)] == []
 
