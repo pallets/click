@@ -688,6 +688,7 @@ def test_hide_input_value_never_leaks_when_err_true(runner):
         )
         click.echo(value)
 
-    result = runner.invoke(cli, input="leaky\n", mix_stderr=False)
+    result = runner.invoke(cli, input="leaky\n")
+    assert "Error: '***' is too short" in result.stderr
     assert "leaky" not in result.stdout
     assert "leaky" not in result.stderr

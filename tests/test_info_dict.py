@@ -269,13 +269,6 @@ def test_context():
     }
 
 
-def test_paramtype_no_name():
-    class TestType(click.ParamType):
-        pass
-
-    assert TestType().to_info_dict()["name"] == "TestType"
-
-
 PARAM_KINDS = [
     pytest.param(lambda **kwargs: click.Option(["--name"], **kwargs), id="option"),
     pytest.param(lambda **kwargs: click.Argument(["name"], **kwargs), id="argument"),

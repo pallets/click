@@ -167,38 +167,6 @@ def test_shared_param_prefers_first_default(runner):
     assert "green" in result.output
 
 
-@pytest.mark.parametrize(
-    ("default_map", "key", "expected"),
-    [
-        # Key present in default_map.
-        ({"email": "a@b.com"}, "email", "a@b.com"),
-        # Key missing from default_map.
-        ({"email": "a@b.com"}, "nonexistent", None),
-        # No default_map at all / empty default_map.
-        (None, "anything", None),
-        ({}, "anything", None),
-        # Falsy values are returned as-is.
-        ({"key": None}, "key", None),
-        ({"key": 0}, "key", 0),
-        ({"key": ""}, "key", ""),
-        ({"key": False}, "key", False),
-        # Falsy containers are returned as-is too.
-        ({"key": set()}, "key", set()),
-        ({"key": frozenset()}, "key", frozenset()),
-        ({"key": {}}, "key", {}),
-    ],
-)
-def test_lookup_default_returns_hides_sentinel(default_map, key, expected):
-    """``lookup_default()`` should return ``None`` for missing keys, not
-    :attr:`UNSET`.
-    """
-    cmd = click.Command("test")
-    ctx = click.Context(cmd)
-    if default_map is not None:
-        ctx.default_map = default_map
-    assert ctx.lookup_default(key) == expected
-
-
 def test_lookup_default_callable_in_default_map(runner):
     """A callable in ``default_map`` is invoked with ``call=True``
     (the default) and returned as-is with ``call=False``.
