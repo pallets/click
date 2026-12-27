@@ -47,6 +47,7 @@ decorating a function with this decorator will make it into a callable script:
 
 ```{eval-rst}
 .. click:example::
+
     import click
 
     @click.command()
@@ -56,17 +57,20 @@ decorating a function with this decorator will make it into a callable script:
 What's happening is that the decorator converts the function into a :class:`Command` which then can be invoked:
 
 .. click:example::
+
     if __name__ == '__main__':
         hello()
 
 And what it looks like:
 
 .. click:run::
+
     invoke(hello, args=[], prog_name='python hello.py')
 
 And the corresponding help page:
 
 .. click:run::
+
     invoke(hello, args=['--help'], prog_name='python hello.py')
 ```
 
@@ -91,6 +95,7 @@ example here is a script that implements two commands for managing databases:
 
 ```{eval-rst}
 .. click:example::
+
     @click.group()
     def cli():
         pass
@@ -115,6 +120,7 @@ decorator instead. The above script can instead be written like this:
 
 ```{eval-rst}
 .. click:example::
+
     @click.group()
     def cli():
         pass
@@ -130,6 +136,7 @@ decorator instead. The above script can instead be written like this:
 You would then invoke the :class:`Group` in your entry points or other invocations:
 
 .. click:example::
+
     if __name__ == '__main__':
         cli()
 ```
@@ -160,6 +167,7 @@ To add parameters, use the {func}`option` and {func}`argument` decorators:
 
 ```{eval-rst}
 .. click:example::
+
     @click.command()
     @click.option('--count', default=1, help='number of greetings')
     @click.argument('name')
@@ -170,6 +178,7 @@ To add parameters, use the {func}`option` and {func}`argument` decorators:
 What it looks like:
 
 .. click:run::
+
     invoke(hello, args=['--help'], prog_name='python hello.py')
 ```
 

@@ -26,6 +26,7 @@ Simple example:
                 click.echo("Hello!")
 
 .. click:run::
+
     invoke(hello, args=['--help'])
 ```
 
@@ -47,6 +48,7 @@ For subcommands, a short help snippet is generated. By default, it's the first s
         """Initializes the repository."""
 
 .. click:run::
+
     invoke(cli, args=['--help'])
 ```
 
@@ -87,6 +89,7 @@ The group help prints sub commands, options, epilog help, and arguments, and pri
             click.echo(f"{greeting} {name}!")
 
 .. click:run::
+
     invoke(cli, args=['--help'])
 ```
 
@@ -106,6 +109,7 @@ The help epilog is printed at the end of the help and is useful for showing exam
         """Initializes the repository."""
 
 .. click:run::
+
     invoke(init, args=['--help'])
 ```
 
@@ -134,6 +138,7 @@ A brief example:
         click.echo(filename)
 
 .. click:run::
+
     invoke(touch, args=['--help'])
 ```
 
@@ -152,6 +157,7 @@ Or more explicitly in the docstring:
         click.echo(filename)
 
 .. click:run::
+
     invoke(touch, args=['--help'])
 ```
 
@@ -168,6 +174,7 @@ To control the appearance of defaults pass `show_default`.
         click.echo('.' * n)
 
 .. click:run::
+
     invoke(dots, args=['--help'])
 ```
 
@@ -188,6 +195,7 @@ For single option boolean flags, the default remains hidden if the default value
             click.echo('-' * n)
 
 .. click:run::
+
    invoke(dots, args=['--help'])
 ```
 
@@ -204,6 +212,7 @@ To control the appearance of environment variables pass `show_envvar`.
         click.echo(f'Hello {username}!')
 
 .. click:run::
+
     invoke(greet, args=['--help'])
 ```
 
@@ -230,6 +239,7 @@ Click's default wrapping ignores single new lines and rewraps the text based on 
         """
 
 .. click:run::
+
     invoke(cli, args=['--help'])
 ```
 
@@ -266,6 +276,7 @@ Example:
         """
 
 .. click:run::
+
     invoke(cli, args=['--help'])
 ```
 
@@ -289,6 +300,7 @@ Example:
         """
 
 .. click:run::
+
     invoke(cli, args=['--help'])
 ```
 
@@ -314,6 +326,7 @@ The default placeholder variable ([meta variable](https://en.wikipedia.org/wiki/
 # Example usage:
 
 .. click:run::
+
     invoke(hello, args=['--help'])
 
 ```
@@ -345,5 +358,6 @@ instead of just `--help`:
         pass
 
 .. click:run::
+
     invoke(cli, ['-h'])
 ```

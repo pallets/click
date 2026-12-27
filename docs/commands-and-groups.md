@@ -31,6 +31,7 @@ A simple command decorator takes no arguments.
             click.echo("Hello!")
 
 .. click:run::
+
     invoke(hello, args=['--count', '2',])
 ```
 
@@ -49,6 +50,7 @@ To change this pass the  desired name into the first positional argument.
             click.echo("Hello!")
 
 .. click:run::
+
     invoke(hello, args=['--count', '2',])
 ```
 
@@ -66,6 +68,7 @@ To mark a command as deprecated pass in `deprecated=True`
             click.echo("Hello!")
 
 .. click:run::
+
     invoke(hello, args=['--count', '2',])
 ```
 
