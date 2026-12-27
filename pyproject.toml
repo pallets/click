@@ -29,6 +29,7 @@ dev = [
     "tox-uv",
 ]
 docs = [
+    "click-docs-gen",
     "myst-parser",
     "pallets-sphinx-themes",
     "sphinx",
@@ -79,6 +80,9 @@ exclude = [
 
 [tool.uv]
 default-groups = ["dev", "pre-commit", "tests", "typing"]
+
+[tool.uv.sources]
+click-docs-gen = { git = "https://github.com/rowlando13/click-docs-gen", branch = "master" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
