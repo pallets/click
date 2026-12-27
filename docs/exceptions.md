@@ -134,11 +134,13 @@ For clarity, here is an example.
             click.echo(this)
 
 .. click:run::
+
     invoke(printer_group, args=['--help'])
 
 The above invocation returns exit code 0.
 
 .. click:run::
+
     invoke(printer_group, args=[])
 ```
 
@@ -158,5 +160,6 @@ The above invocation returns exit code 2 since the user invoked the command inco
             click.echo(this)
 
 .. click:run::
+
     invoke(printer_group, args=[])
 ```

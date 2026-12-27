@@ -35,7 +35,9 @@ extensions = [
     "sphinxcontrib.log_cabinet",
     "pallets_sphinx_themes",
     "myst_parser",
+    "click_docs_gen.sphinx",
 ]
+click_docs_gen_enable_exec_directives = True
 autodoc_member_order = "bysource"
 autodoc_typehints = "description"
 autodoc_preserve_defaults = True

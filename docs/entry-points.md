@@ -35,6 +35,7 @@ Contents of ``hello.py``:
 
 ```{eval-rst}
 .. click:example::
+
     import click
 
     @click.command()

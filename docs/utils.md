@@ -93,6 +93,7 @@ Example:
 
 ```{eval-rst}
 .. click:example::
+
     @click.command()
     def less():
         click.echo_via_pager("\n".join(f"Line {idx}" for idx in range(200)))
@@ -103,6 +104,7 @@ you can pass a generator (or generator function) instead of a string:
 
 ```{eval-rst}
 .. click:example::
+
     def _generate_output():
         for idx in range(50000):
             yield f"Line {idx}\n"
@@ -118,6 +120,7 @@ that instead:
 
 ```{eval-rst}
 .. click:example::
+
     @click.command()
     def less():
         with click.get_pager_file() as pager:
